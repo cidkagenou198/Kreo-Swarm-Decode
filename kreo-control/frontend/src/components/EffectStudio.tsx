@@ -39,7 +39,7 @@ const DIRECTIONS: { id: EffectDirection; label: string }[] = [
 const USES_DIRECTION: EffectKind[] = ["wave", "gradient", "rainbow", "scanner"];
 const USES_BACKGROUND: EffectKind[] = ["breathe", "ripple", "scanner", "twinkle"];
 const USES_STOPS: EffectKind[] = ["wave", "gradient", "breathe", "ripple", "scanner", "twinkle"];
-const PREVIEW_FPS = 40;
+const PREVIEW_FPS = 30;
 const STREAM_MAX_FPS = 30;
 
 const STARTERS: Partial<CustomEffect>[] = [
@@ -136,6 +136,9 @@ export function EffectStudio({
   const fxRef = useRef(fx);
   const baseRef = useRef(baseColors);
   const streamingRef = useRef(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visibleRef = useRef(false);
+  const loopRef = useRef<Promise<void> | null>(null);
   fxRef.current = fx;
   baseRef.current = baseColors;
 
@@ -144,11 +147,23 @@ export function EffectStudio({
   const editingFrames = fx.kind === "frames";
 
   // ---- on-screen preview loop -------------------------------------------
+  // Only renders while the studio is on screen, so it never slows the rest of the page.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => (visibleRef.current = entry.isIntersecting), {
+      rootMargin: "100px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   useEffect(() => {
     let raf = 0;
     let last = 0;
     const tick = (ts: number) => {
       raf = requestAnimationFrame(tick);
+      if (!visibleRef.current || document.hidden) return;
       if (ts - last < 1000 / PREVIEW_FPS) return;
       last = ts;
       setFrameColors(renderEffect(fxRef.current, keys, now(), baseRef.current));
@@ -183,6 +198,8 @@ export function EffectStudio({
     streamingRef.current = false;
     setStreaming(false);
     setStreamStats(null);
+    // Let the frame in flight land first, or it would overwrite the restore.
+    await loopRef.current?.catch(() => {});
     try {
       await fetch("/api/lighting/stream/stop", { method: "POST" });
     } catch {
@@ -195,6 +212,10 @@ export function EffectStudio({
     if (pausedAt.current !== null) togglePlay();
     streamingRef.current = true;
     setStreaming(true);
+    loopRef.current = runStreamLoop();
+  };
+
+  const runStreamLoop = async () => {
     let frames = 0;
     let windowStart = performance.now();
     while (streamingRef.current) {
@@ -293,7 +314,7 @@ export function EffectStudio({
   );
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_400px]">
+    <div ref={rootRef} className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_400px]">
       {/* ------------------------------ Stage ------------------------------ */}
       <SpotlightCard className="flex flex-col p-4 md:p-6">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -318,6 +339,7 @@ export function EffectStudio({
           selectedKeys={editingFrames ? new Set() : selectedKeys}
           displayColors={frameColors}
           onSelectKey={handleKey}
+          lite
         />
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-4">
