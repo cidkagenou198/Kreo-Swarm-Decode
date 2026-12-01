@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from pathlib import Path
@@ -22,12 +23,18 @@ from kreo_control.device.protocol import (
     update_light_table_color,
     write_custom_light_wired,
     write_custom_light_wireless,
+    write_custom_light_wireless_verified,
     write_light_table_wired,
     write_light_table_wireless,
     write_profile_wired,
     write_profile_wireless,
 )
-from kreo_control.device.transport import HidTransport, KreoDeviceNotFoundError, KreoProtocolError
+from kreo_control.device.transport import (
+    HidTransport,
+    KreoDeviceNotFoundError,
+    KreoProtocolError,
+    KreoTimeoutError,
+)
 from kreo_control.lighting.constants import CUSTOM_FRAME_SIZE, LIGHTING_MODES, MODE_NAME_TO_ID
 from kreo_control.lighting.matrix import (
     build_planar_custom_frame,
@@ -37,6 +44,8 @@ from kreo_control.lighting.matrix import (
 )
 from kreo_control.lighting.models import KeyLedInfo, LightingState
 
+
+logger = logging.getLogger(__name__)
 
 FRAME_CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / "custom_frame.bin"
 
@@ -54,6 +63,7 @@ class KreoKeyboard:
         self._cached_table: bytes | None = None
         self._cached_custom_frame: bytes | None = self._load_persisted_frame()
         self._current_mode_id: int | None = None
+        self._frame_synced = False
 
     @staticmethod
     def _load_persisted_frame() -> bytes:
@@ -109,6 +119,7 @@ class KreoKeyboard:
     def disconnect(self) -> None:
         """Close HID transport."""
         with self._lock:
+            self._frame_synced = False
             if self._transport is not None:
                 self._transport.close()
                 self._transport = None
@@ -233,8 +244,14 @@ class KreoKeyboard:
             return parse_profile_to_state(updated_profile, self._cached_table)
 
     def get_per_key_lighting(self) -> list[KeyLedInfo]:
-        """Get RGB colors for all 82 keys from fast persistent memory."""
+        """Get RGB colors for all 82 keys (the keyboard's real frame once synced)."""
         led_map = load_swarm75_led_map()
+        with self._lock:
+            try:
+                transport, dev = self._ensure_connected()
+                self._sync_frame_from_device(transport, dev)
+            except Exception:
+                pass  # offline: fall back to the last known frame
 
         frame = self._cached_custom_frame or self._load_persisted_frame()
         self._cached_custom_frame = frame
@@ -259,6 +276,27 @@ class KreoKeyboard:
             )
 
         return keys
+
+    def _sync_frame_from_device(self, transport: HidTransport, dev: DeviceDescriptor) -> None:
+        """Adopt the keyboard's displayed frame as the edit base, once per connection.
+
+        Edits are merged onto the cached frame, so a stale cache (backend restart,
+        another tool wrote the keyboard) would repaint every other key. Reading the
+        real frame first means changing one key leaves the other 81 untouched.
+        """
+        if self._frame_synced:
+            return
+        try:
+            if dev.connection_type == ConnectionType.WIRED:
+                frame = read_custom_light_wired(transport, group=0)
+            else:
+                frame = read_custom_light_wireless(transport, group=0)
+        except Exception:
+            return  # keep the cache; try again on the next write
+        if len(frame) == CUSTOM_FRAME_SIZE:
+            self._cached_custom_frame = frame
+            self._save_persisted_frame(frame)
+            self._frame_synced = True
 
     def _ensure_custom_mode(self, transport: HidTransport, dev: DeviceDescriptor) -> None:
         """Switch the keyboard to Custom Per-Key mode (277) unless it is already active."""
@@ -305,6 +343,7 @@ class KreoKeyboard:
 
             # 1. Switch to custom mode 277 if not already active
             self._ensure_custom_mode(transport, dev)
+            self._sync_frame_from_device(transport, dev)
 
             # 2. Build and write custom light frame (planar format for both wired and wireless)
             # Static analysis: one frame per colour group (GaoshouGroupNum, default 1)
@@ -320,7 +359,9 @@ class KreoKeyboard:
                     write_custom_light_wired(transport, new_frame, group=group)
                     time.sleep(0.1)
             else:
-                write_custom_light_wireless(transport, new_frame, group=0)
+                # Read back and repair dropped packets so every key lands exactly.
+                if not write_custom_light_wireless_verified(transport, new_frame, group=0):
+                    logger.warning("Per-key frame could not be verified on the keyboard")
 
             self._cached_custom_frame = new_frame
             self._save_persisted_frame(new_frame)
@@ -361,6 +402,7 @@ class KreoKeyboard:
         with self._lock:
             transport, dev = self._ensure_connected()
             self._ensure_custom_mode(transport, dev)
+            self._sync_frame_from_device(transport, dev)
             base_frame = self._cached_custom_frame or self._load_persisted_frame()
             frame = build_planar_custom_frame(colors, base_frame)
             if dev.connection_type == ConnectionType.WIRED:
@@ -376,5 +418,40 @@ class KreoKeyboard:
             frame = self._cached_custom_frame or self._load_persisted_frame()
             if dev.connection_type == ConnectionType.WIRED:
                 write_custom_light_wired(transport, frame, group=0)
-            else:
-                write_custom_light_wireless(transport, frame, group=0)
+            elif not write_custom_light_wireless_verified(transport, frame, group=0):
+                logger.warning("Saved design could not be verified after streaming")
+
+    # ------------------------------------------------------------------
+    # Hardware read-back
+    # ------------------------------------------------------------------
+
+    def read_back(self) -> dict[str, Any]:
+        """Read what the keyboard actually holds: profile mode bytes and the
+        displayed per-key frame (colour group 0). Nothing comes from cache."""
+        with self._lock:
+            transport, dev = self._ensure_connected()
+            for attempt in range(2):
+                try:
+                    if dev.connection_type == ConnectionType.WIRED:
+                        profile = read_profile_wired(transport)
+                        frame = read_custom_light_wired(transport, group=0)
+                    else:
+                        profile = read_profile_wireless(transport)
+                        frame = read_custom_light_wireless(transport, group=0)
+                    break
+                except KreoTimeoutError:
+                    if attempt:
+                        raise
+                    time.sleep(0.2)
+        colors = {
+            e.ui_key: parse_planar_custom_light_color(frame, e.led_index) for e in load_swarm75_led_map()
+        }
+        return {
+            "connection": dev.connection_type.value,
+            "mode_id": parse_mode_id(profile),
+            "custom_flag": profile[9],
+            "hardware_effect": profile[10],
+            "brightness": profile[2],
+            "per_key_active": profile[9] == 1 and profile[10] == 0,
+            "colors": colors,
+        }

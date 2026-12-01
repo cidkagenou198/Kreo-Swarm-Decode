@@ -27,6 +27,11 @@ def kb(monkeypatch):
     monkeypatch.setattr(
         kbmod, "write_custom_light_wired", lambda t, frame, group=0: writes.append(("usb", frame, group))
     )
+    monkeypatch.setattr(
+        kbmod,
+        "write_custom_light_wireless_verified",
+        lambda t, frame, group=0: writes.append(("rf", frame, group)) or True,
+    )
     monkeypatch.setattr(kbmod.KreoKeyboard, "_save_persisted_frame", staticmethod(lambda frame: None))
 
     k = KreoKeyboard.__new__(KreoKeyboard)
@@ -35,6 +40,7 @@ def kb(monkeypatch):
     k._cached_profile = None
     k._cached_table = None
     k._current_mode_id = CUSTOM_MODE_ID
+    k._frame_synced = True
     saved = {e.ui_key: "#102030" for e in load_swarm75_led_map()}
     k._cached_custom_frame = build_planar_custom_frame(saved)
     monkeypatch.setattr(k, "_ensure_connected", lambda: (k._transport, k.descriptor))
@@ -75,3 +81,20 @@ def test_stream_endpoint(monkeypatch, kb):
     assert bad.status_code == 400
 
     assert client.post("/api/lighting/stream/stop").status_code == 200
+
+
+def test_single_key_edit_keeps_device_frame_for_other_keys(monkeypatch, kb):
+    """Stale cache must not repaint the other keys: the device frame is the base."""
+    device = build_planar_custom_frame({e.ui_key: "#abcdef" for e in load_swarm75_led_map()})
+    monkeypatch.setattr(kbmod, "read_custom_light_wireless", lambda t, group=0: device)
+    monkeypatch.setattr(kb, "_sync_frame_from_device", KreoKeyboard._sync_frame_from_device.__get__(kb))
+    kb._frame_synced = False  # cache holds #102030 everywhere, device holds #abcdef
+
+    kb.set_per_key_lighting({"q": "#ff0000"})
+    written = kb.writes[-1][1]
+    assert parse_planar_custom_light_color(written, _led("q")) == "#ff0000"
+    assert all(
+        parse_planar_custom_light_color(written, e.led_index) == "#abcdef"
+        for e in load_swarm75_led_map()
+        if e.ui_key != "q"
+    )

@@ -150,3 +150,12 @@ def stop_stream() -> dict[str, str]:
         return {"status": "ok"}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to restore saved lighting: {exc}")
+
+
+@router.get("/readback")
+def read_back_from_keyboard() -> dict[str, Any]:
+    """Read the profile and displayed per-key colours directly from the keyboard."""
+    try:
+        return KreoKeyboard.auto_connect().read_back()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to read back from keyboard: {exc}")
