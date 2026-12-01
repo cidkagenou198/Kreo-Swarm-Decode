@@ -90,10 +90,27 @@ MODE_NAME_TO_ID: dict[str, int] = {
     for mode_id, name in LIGHTING_MODES.items()
 }
 
+# Effect mode IDs used by the driver
+CUSTOM_MODE_ID = 277       # Custom (Per-Key) logical mode
+STATIC_MODE_ID = 1         # Static mode
+SNOW_MODE_ID = 19          # Snow mode
+
 MAX_BRIGHTNESS_LEVEL = 4
 MAX_SPEED_LEVEL = 4
 MAX_PROFILE_SIZE = 128
-LIGHT_TABLE_SIZE = 480
-CUSTOM_FRAME_SIZE = 378  # 126 LEDs * 3 channels
+LIGHT_TABLE_SIZE = 483  # 23 entries × 21 bytes (was 480; live device returns 483 + 7-byte Psd trailer)
+CUSTOM_FRAME_SIZE = 378  # 126 LEDs * 3 channels (planar: 3 × 126)
 TOTAL_MATRIX_KEYS = 126
 PHYSICAL_KEYS_SWARM75 = 82
+
+# Round-2 static findings (2026-11-18)
+RGB_TABLE_ENTRY_SIZE = 21       # 7 RGB triples per entry
+RGB_TABLE_ENTRY_COUNT = 23      # 23 groups/entries
+RGB_TABLE_ZONES = 7            # colour zones per entry (one RGB triple each)
+RGB_TABLE_TABLE_BYTES = RGB_TABLE_ENTRY_COUNT * RGB_TABLE_ENTRY_SIZE  # 483
+RGB_TABLE_PSD_TRAILER_SIZE = 7  # Psd trailer (6 bytes Psd + 1)
+RGB_TABLE_TOTAL_BYTES = RGB_TABLE_TABLE_BYTES + RGB_TABLE_PSD_TRAILER_SIZE  # 490
+RGB_TABLE_PAD_SIZE = 512        # wired write pads to 512
+RGB_TABLE_CRC_TAIL = bytes([0x5A, 0xA5])  # written at offsets 506, 507
+RGB_TABLE_CRC_TAIL_OFFSET = 506
+RGB_TABLE_DEFAULT_PSD_TRAILER = bytes([0x03, 0x00, 0x00, 0x00, 0x01, 0xBE, 0x01])

@@ -54,7 +54,7 @@ def find_led_map_json_path() -> Path:
         # In frontend public folder
         Path(__file__).resolve().parents[4] / "frontend" / "public" / "keyboard" / "swarm75" / "meta" / "led-map.json",
         # In ref clone
-        Path(__file__).resolve().parents[5] / "ref-kreo-macos" / "kreo_website_dump" / "kontrol.kreo-tech.com" / "assets" / "keyboard" / "swarm75" / "meta" / "led-map.json",
+        Path(__file__).resolve().parents[5] / "third_party" / "kreo-macos" / "kreo_website_dump" / "kontrol.kreo-tech.com" / "assets" / "keyboard" / "swarm75" / "meta" / "led-map.json",
     ]
     for c in candidates:
         if c.exists():

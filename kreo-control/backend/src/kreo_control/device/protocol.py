@@ -7,12 +7,25 @@ from typing import NamedTuple
 from kreo_control.device.transport import HidTransport, KreoProtocolError, KreoTimeoutError
 from kreo_control.lighting.constants import (
     CUSTOM_FRAME_SIZE,
+    CUSTOM_MODE_ID,
     LIGHTING_MODES,
     LIGHT_TABLE_SIZE,
     MAX_PROFILE_SIZE,
     LOGICAL_TO_HW_EFFECT,
     HW_EFFECT_TO_LOGICAL,
+    SNOW_MODE_ID,
+    STATIC_MODE_ID,
     TOTAL_MATRIX_KEYS,
+    RGB_TABLE_ENTRY_SIZE,
+    RGB_TABLE_ENTRY_COUNT,
+    RGB_TABLE_ZONES,
+    RGB_TABLE_TABLE_BYTES,
+    RGB_TABLE_PSD_TRAILER_SIZE,
+    RGB_TABLE_TOTAL_BYTES,
+    RGB_TABLE_DEFAULT_PSD_TRAILER,
+    RGB_TABLE_PAD_SIZE,
+    RGB_TABLE_CRC_TAIL,
+    RGB_TABLE_CRC_TAIL_OFFSET,
 )
 from kreo_control.lighting.matrix import hex_to_rgb, rgb_to_hex
 from kreo_control.lighting.models import LightingState, RGBColor
@@ -44,10 +57,6 @@ WIRELESS_CMD_LIGHT_TABLE_WRITE = 9
 WIRELESS_CMD_CUSTOM_LIGHT_READ = 66
 WIRELESS_CMD_CUSTOM_LIGHT_WRITE = 2
 
-CUSTOM_MODE_ID = 277
-STATIC_MODE_ID = 1
-SNOW_MODE_ID = 19
-
 # Wired (CDevG5KB) feature-report constants, decoded from FUN_0048c600.
 G5KB_REPORT_ID_FW_18 = 0x06
 G5KB_REPORT_ID_OTHER = 0x09
@@ -76,21 +85,16 @@ G5KB_CMD_GET_PASSWORD = 0x82
 KEYMAP_RECORD_SIZE = 4
 MATRIX_LAYER_POSITIONS = TOTAL_MATRIX_KEYS  # live GetMatrix returns 126 * 4 = 504 bytes
 MATRIX_LAYER_CAPACITY = 0x80  # vendor cfg+0x2ff4 default (pre-device-probe figure)
-RGB_TAB_ENTRY_SIZE = 21  # 7 RGB triples per key
-RGB_TAB_ZONES = 7
-RGB_TAB_PAD_SIZE = 0x200
-RGB_TAB_CRC_TAIL = b"\x5A\xA5"
-
-# Live evidence (2026-11-18): both transports return a 23-entry table
-# (23 * 21 = 483 bytes) followed by a 7-byte trailer whose first 6 bytes are
-# KB.ini's `Psd`. The vendor's own read constant requests 483 bytes
-# (`LIGHT_TABLE_READ_CMD` ends in `e3 01`). `LIGHT_TABLE_SIZE` (480) in the
-# lighting constants is 3 bytes short; see protocol_spec.md "Open items".
-RGB_TAB_ENTRY_COUNT = 23
-RGB_TAB_TABLE_BYTES = RGB_TAB_ENTRY_COUNT * RGB_TAB_ENTRY_SIZE  # 483
-RGB_TAB_PSD_TRAILER_SIZE = 7
-RGB_TAB_TOTAL_BYTES = RGB_TAB_TABLE_BYTES + RGB_TAB_PSD_TRAILER_SIZE  # 490
-RGB_TAB_DEFAULT_PSD_TRAILER = bytes([0x03, 0x00, 0x00, 0x00, 0x01, 0xBE, 0x01])
+# RGB table constants now imported from lighting.constants:
+# RGB_TABLE_ENTRY_SIZE = 21
+# RGB_TABLE_ZONES = 7
+# RGB_TABLE_PAD_SIZE = 512
+# RGB_TABLE_CRC_TAIL = b"\x5A\xA5"
+# RGB_TABLE_ENTRY_COUNT = 23
+# RGB_TABLE_TABLE_BYTES = 483
+# RGB_TABLE_PSD_TRAILER_SIZE = 7
+# RGB_TABLE_TOTAL_BYTES = 490
+# RGB_TABLE_DEFAULT_PSD_TRAILER = bytes([0x03, 0x00, 0x00, 0x00, 0x01, 0xBE, 0x01])
 
 # Action pages observed in a live layer read.
 KEYMAP_PAGE_KEYBOARD = 0x00
@@ -611,7 +615,7 @@ def build_rgb_table(
     entries: Sequence[Sequence[tuple[int, int, int]]],
     *,
     crc: bool = True,
-    pad_size: int = RGB_TAB_PAD_SIZE,
+    pad_size: int = RGB_TABLE_PAD_SIZE,
 ) -> bytes:
     """Build the 21-byte-per-key RGB table used by `SetLedRgbTab`.
 
@@ -622,9 +626,9 @@ def build_rgb_table(
     """
     out = bytearray()
     for entry in entries:
-        if len(entry) != RGB_TAB_ZONES:
+        if len(entry) != RGB_TABLE_ZONES:
             raise KreoProtocolError(
-                f"RGB table entry needs {RGB_TAB_ZONES} colours, got {len(entry)}"
+                f"RGB table entry needs {RGB_TABLE_ZONES} colours, got {len(entry)}"
             )
         for rgb in entry:
             if len(rgb) != 3:
@@ -636,17 +640,17 @@ def build_rgb_table(
     if not crc:
         return bytes(out)
 
-    if len(out) > pad_size - len(RGB_TAB_CRC_TAIL):
+    if len(out) > pad_size - len(RGB_TABLE_CRC_TAIL):
         raise KreoProtocolError(f"RGB table ({len(out)}) does not fit in {pad_size} bytes")
-    out += bytes(pad_size - len(out) - len(RGB_TAB_CRC_TAIL))
-    out += RGB_TAB_CRC_TAIL
+    out += bytes(pad_size - len(out) - len(RGB_TABLE_CRC_TAIL))
+    out += RGB_TABLE_CRC_TAIL
     return bytes(out)
 
 
 def split_rgb_table(
     raw: bytes,
     *,
-    entry_count: int = RGB_TAB_ENTRY_COUNT,
+    entry_count: int = RGB_TABLE_ENTRY_COUNT,
 ) -> tuple[list[bytes], bytes]:
     """Split a `GetLedRgbTab` reply into 21-byte entries plus its Psd trailer.
 
@@ -654,12 +658,12 @@ def split_rgb_table(
     whose first 6 bytes equal `KB.ini`'s `Psd`. The wired path additionally pads
     with zeros, `5A A5` and `00 10 00 00`; that padding is ignored here.
     """
-    expected = entry_count * RGB_TAB_ENTRY_SIZE
-    needed = expected + RGB_TAB_PSD_TRAILER_SIZE
+    expected = entry_count * RGB_TABLE_ENTRY_SIZE
+    needed = expected + RGB_TABLE_PSD_TRAILER_SIZE
     if len(raw) < needed:
         raise KreoProtocolError(f"RGB table reply too short: {len(raw)} < {needed}")
     entries = [
-        raw[index * RGB_TAB_ENTRY_SIZE : (index + 1) * RGB_TAB_ENTRY_SIZE]
+        raw[index * RGB_TABLE_ENTRY_SIZE : (index + 1) * RGB_TABLE_ENTRY_SIZE]
         for index in range(entry_count)
     ]
     return entries, raw[expected:needed]
@@ -694,42 +698,62 @@ def write_profile_wired(transport: HidTransport, profile: bytes) -> None:
 
 
 def read_light_table_wired(transport: HidTransport) -> bytes:
-    """Read RGB palette table over wired USB feature reports (483 or 490 bytes)."""
+    """Read RGB palette table over wired USB feature reports.
+
+    Live device returns 512-byte payload: 483-byte table (23×21) + 7-byte Psd trailer
+    + zero padding + 5A A5 at offsets 506/507. Returns the full 512-byte payload.
+    """
     padding = [0] * (WIRED_FEATURE_REPORT_SIZE - 1 - len(LIGHT_TABLE_READ_CMD))
     payload = bytes([WIRED_WRITE_REPORT_ID, *LIGHT_TABLE_READ_CMD, *padding])
     transport.send_feature_report(payload)
 
     response = transport.get_feature_report(WIRED_READ_REPORT_ID, WIRED_FEATURE_REPORT_SIZE)
-    if len(response) < 8 + LIGHT_TABLE_SIZE:
+    if len(response) < 8 + RGB_TABLE_PAD_SIZE:
         raise KreoProtocolError(f"Incomplete wired light table response: {len(response)} bytes")
 
-    avail = len(response) - 8
-    read_len = min(avail, RGB_TAB_TOTAL_BYTES)
-    return response[8 : 8 + read_len]
+    # Return full 512-byte payload (includes Psd trailer, padding, and 5A A5 at 506/507)
+    return response[8 : 8 + RGB_TABLE_PAD_SIZE]
 
 
 def write_light_table_wired(transport: HidTransport, light_table: bytes) -> None:
-    """Write RGB palette table over wired USB feature reports."""
-    if len(light_table) not in (LIGHT_TABLE_SIZE, RGB_TAB_TABLE_BYTES, RGB_TAB_TOTAL_BYTES):
-        raise KreoProtocolError(
-            f"Light table requires {LIGHT_TABLE_SIZE}, {RGB_TAB_TABLE_BYTES}, or {RGB_TAB_TOTAL_BYTES} bytes, got {len(light_table)}"
-        )
-    table_payload = light_table
-    if len(table_payload) == RGB_TAB_TABLE_BYTES:
-        table_payload = table_payload + RGB_TAB_DEFAULT_PSD_TRAILER
-    elif len(table_payload) == LIGHT_TABLE_SIZE:
-        table_payload = table_payload + bytes([0] * 3) + RGB_TAB_DEFAULT_PSD_TRAILER
+    """Write RGB palette table over wired USB feature reports.
 
-    command = LIGHT_TABLE_WRITE_CMD + table_payload
+    Expected input: 483 bytes (23×21 table) OR 490 bytes (table + Psd trailer).
+    The table is zero-padded to 512 bytes and 5A A5 is written at offsets 506/507
+    (matching FUN_0048ec30: uStack_390a/uStack_3909).
+    """
+    if len(light_table) not in (RGB_TABLE_TABLE_BYTES, RGB_TABLE_TOTAL_BYTES):
+        raise KreoProtocolError(
+            f"Light table requires {RGB_TABLE_TABLE_BYTES} or {RGB_TABLE_TOTAL_BYTES} bytes, got {len(light_table)}"
+        )
+
+    # Build 512-byte payload
+    table_payload = bytearray(RGB_TABLE_PAD_SIZE)
+    table_payload[:len(light_table)] = light_table
+    # Write 5A A5 at offsets 506, 507 (per FUN_0048ec30)
+    table_payload[RGB_TABLE_CRC_TAIL_OFFSET] = RGB_TABLE_CRC_TAIL[0]
+    table_payload[RGB_TABLE_CRC_TAIL_OFFSET + 1] = RGB_TABLE_CRC_TAIL[1]
+
+    command = LIGHT_TABLE_WRITE_CMD + bytes(table_payload)
     padding = [0] * (WIRED_FEATURE_REPORT_SIZE - 1 - len(command))
     payload = bytes([WIRED_WRITE_REPORT_ID, *command, *padding])
     transport.send_feature_report(payload)
 
 
-def read_custom_light_wired(transport: HidTransport) -> bytes:
-    """Read 378-byte planar custom light frame over wired USB."""
-    padding = [0] * (WIRED_FEATURE_REPORT_SIZE - 1 - len(CUSTOM_LIGHT_PREPARE_CMD))
-    payload = bytes([WIRED_WRITE_REPORT_ID, *CUSTOM_LIGHT_PREPARE_CMD, *padding])
+def read_custom_light_wired(transport: HidTransport, group: int = 0) -> bytes:
+    """Read 378-byte planar custom light frame over wired USB for a specific group.
+
+    The SetGame/GetGame command (0x06/0x86) sends one frame per colour group.
+    Frame byte 2 = group index. Default group=0.
+    """
+    if not 0 <= group <= 0xFF:
+        raise KreoProtocolError(f"Group index out of range: {group}")
+
+    # CUSTOM_LIGHT_PREPARE_CMD = 0x86 00 00 01 00 00 02
+    # Byte 2 (param) = group index
+    prepare_cmd = bytes([0x86, 0x00, group & 0xFF, 0x01, 0x00, 0x00, 0x02])
+    padding = [0] * (WIRED_FEATURE_REPORT_SIZE - 1 - len(prepare_cmd))
+    payload = bytes([WIRED_WRITE_REPORT_ID, *prepare_cmd, *padding])
     transport.send_feature_report(payload)
 
     response = transport.get_feature_report(WIRED_READ_REPORT_ID, WIRED_FEATURE_REPORT_SIZE)
@@ -739,14 +763,24 @@ def read_custom_light_wired(transport: HidTransport) -> bytes:
     return response[8 : 8 + CUSTOM_FRAME_SIZE]
 
 
-def write_custom_light_wired(transport: HidTransport, planar_frame: bytes) -> None:
-    """Write 378-byte planar custom light frame (padded to 512 bytes) over wired USB."""
+def write_custom_light_wired(transport: HidTransport, planar_frame: bytes, group: int = 0) -> None:
+    """Write 378-byte planar custom light frame (padded to 512 bytes) over wired USB for a specific group.
+
+    The SetGame command (0x06) sends one frame per colour group.
+    Frame byte 2 = group index.
+    """
     if len(planar_frame) != CUSTOM_FRAME_SIZE:
         raise KreoProtocolError(f"Planar frame requires {CUSTOM_FRAME_SIZE} bytes, got {len(planar_frame)}")
+    if not 0 <= group <= 0xFF:
+        raise KreoProtocolError(f"Group index out of range: {group}")
 
     # Pad planar frame to 512 bytes payload
-    payload_512 = planar_frame + bytes([0] * (512 - len(planar_frame)))
-    command = CUSTOM_LIGHT_WRITE_CMD + payload_512
+    payload_512 = planar_frame + bytes([0] * (RGB_TABLE_PAD_SIZE - len(planar_frame)))
+
+    # CUSTOM_LIGHT_WRITE_CMD = 0x06 00 00 01 00 00 02
+    # Byte 2 (param) = group index
+    write_cmd = bytes([0x06, 0x00, group & 0xFF, 0x01, 0x00, 0x00, 0x02])
+    command = write_cmd + payload_512
     padding = [0] * (WIRED_FEATURE_REPORT_SIZE - 1 - len(command))
     payload = bytes([WIRED_WRITE_REPORT_ID, *command, *padding])
     transport.send_feature_report(payload)
@@ -1005,21 +1039,25 @@ def write_profile_wireless(transport: HidTransport, profile: bytes) -> None:
 
 
 def read_light_table_wireless(transport: HidTransport) -> bytes:
-    """Read RGB palette table from 2.4 GHz RF dongle."""
+    """Read RGB palette table from 2.4 GHz RF dongle.
+
+    Live device returns 483-byte table (23×21) + 7-byte Psd trailer = 490 bytes.
+    """
     return _read_wireless_stream(
         transport=transport,
         query_cmd=WIRELESS_CMD_LIGHT_TABLE_READ,
         expected_response_cmd=WIRELESS_CMD_LIGHT_TABLE_READ,
-        expected_bytes=RGB_TAB_TOTAL_BYTES,
+        expected_bytes=RGB_TABLE_TOTAL_BYTES,
     )
 
 
 def write_light_table_wireless(transport: HidTransport, light_table: bytes) -> None:
     """Write RGB palette table (padded to 512 bytes) to 2.4 GHz RF dongle."""
-    if len(light_table) not in (LIGHT_TABLE_SIZE, RGB_TAB_TABLE_BYTES, RGB_TAB_TOTAL_BYTES):
+    if len(light_table) not in (RGB_TABLE_TABLE_BYTES, RGB_TABLE_TOTAL_BYTES):
         raise KreoProtocolError(
-            f"Light table requires {LIGHT_TABLE_SIZE}, {RGB_TAB_TABLE_BYTES}, or {RGB_TAB_TOTAL_BYTES} bytes, got {len(light_table)}"
+            f"Light table requires {RGB_TABLE_TABLE_BYTES} or {RGB_TABLE_TOTAL_BYTES} bytes, got {len(light_table)}"
         )
+    # Wireless pads to 512 bytes (WIRELESS_PADDING_SIZE)
     padded = bytes([*light_table, *([0] * (WIRELESS_PADDING_SIZE - len(light_table)))])
     _write_wireless_chunked(
         transport=transport,
@@ -1028,20 +1066,28 @@ def write_light_table_wireless(transport: HidTransport, light_table: bytes) -> N
     )
 
 
-def read_custom_light_wireless(transport: HidTransport) -> bytes:
-    """Read 378-byte interleaved custom light frame from 2.4 GHz RF dongle."""
+def read_custom_light_wireless(transport: HidTransport, group: int = 0) -> bytes:
+    """Read 378-byte planar custom light frame from 2.4 GHz RF dongle for a specific group.
+
+    The SetGame/GetGame command uses byte 4 high nibble (flag) for group index on wireless.
+    """
+    if not 0 <= group <= 0x0F:
+        raise KreoProtocolError(f"Group index out of range (0-15): {group}")
+
     return _read_wireless_stream(
         transport=transport,
         query_cmd=WIRELESS_CMD_CUSTOM_LIGHT_READ,
         expected_response_cmd=WIRELESS_CMD_CUSTOM_LIGHT_READ,
         expected_bytes=CUSTOM_FRAME_SIZE,
+        flag=group,
     )
 
 
 def write_custom_light_wireless(
     transport: HidTransport,
-    interleaved_frame: bytes,
+    planar_frame: bytes,
     *,
+    group: int = 0,
     wake_first: bool = False,
 ) -> None:
     """

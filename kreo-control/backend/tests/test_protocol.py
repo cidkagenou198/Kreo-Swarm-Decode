@@ -361,18 +361,21 @@ def test_read_write_light_table_wired_supports_490_bytes():
             return header + data + bytes([0] * (size - len(header) - len(data)))
 
     fake = FakeWiredTransport()
+    # Read returns the full 512-byte payload: 483 table + 7 Psd trailer + padding.
     table = protocol.read_light_table_wired(fake)
-    assert len(table) == 490
+    assert len(table) == 512
     assert table[0:483] == bytes([0x77] * 483)
     assert table[483:490] == bytes.fromhex("0300000001be01")
 
-    # Writing 490-byte table succeeds
-    protocol.write_light_table_wired(fake, table)
+    # Writing the 490-byte table + trailer succeeds and is padded to 512
+    # with the 5A A5 tail at payload offsets 506/507.
+    protocol.write_light_table_wired(fake, table[:490])
     assert len(fake.written) == 2
     write_frame = fake.written[1]
     assert write_frame[0] == protocol.WIRED_WRITE_REPORT_ID
     assert write_frame[1:8] == protocol.LIGHT_TABLE_WRITE_CMD
-    assert write_frame[8:498] == table
+    assert write_frame[8:498] == table[:490]
+    assert write_frame[8 + 506 : 8 + 508] == b"\x5a\xa5"
 
 
 def test_build_keymap_layer_preserves_base_layer_records():
