@@ -410,3 +410,33 @@ def test_encode_keyboard_and_consumer_actions():
     assert decoded_consumer.value == 0x00CD
 
 
+
+
+def test_write_custom_light_wireless_sends_group_in_flag_nibble(monkeypatch):
+    import kreo_control.device.protocol as protocol
+
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+
+    class Sink:
+        def __init__(self):
+            self.written: list[bytes] = []
+
+        def write(self, data):
+            self.written.append(bytes(data))
+            return len(data)
+
+    frame = bytes(range(256)) + bytes(protocol.CUSTOM_FRAME_SIZE - 256)
+    sink = Sink()
+    protocol.write_custom_light_wireless(sink, frame, group=3)
+
+    assert len(sink.written) == (protocol.WIRELESS_PADDING_SIZE + 13) // 14
+    assert all(p[0] == 0x13 and p[1] == protocol.WIRELESS_CMD_CUSTOM_LIGHT_WRITE for p in sink.written)
+    assert all(p[4] >> 4 == 3 for p in sink.written)
+    assert b"".join(p[5 : 5 + (p[4] & 0x0F)] for p in sink.written)[: len(frame)] == frame
+
+
+def test_write_custom_light_wireless_rejects_bad_frame_size():
+    import kreo_control.device.protocol as protocol
+
+    with pytest.raises(protocol.KreoProtocolError):
+        protocol.write_custom_light_wireless(object(), b"\x00" * 10)

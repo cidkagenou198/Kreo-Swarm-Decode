@@ -1094,9 +1094,11 @@ def write_custom_light_wireless(
     Write 378-byte planar custom light frame (padded to 512 bytes) to 2.4 GHz RF dongle.
     Only sends wakeup read query when wake_first=True to maximize streaming framerate.
     """
-    if len(interleaved_frame) != CUSTOM_FRAME_SIZE:
+    if not 0 <= group <= 0x0F:
+        raise KreoProtocolError(f"Group index out of range (0-15): {group}")
+    if len(planar_frame) != CUSTOM_FRAME_SIZE:
         raise KreoProtocolError(
-            f"Interleaved frame requires {CUSTOM_FRAME_SIZE} bytes, got {len(interleaved_frame)}"
+            f"Planar frame requires {CUSTOM_FRAME_SIZE} bytes, got {len(planar_frame)}"
         )
 
     # Wakeup query only if explicitly requested
@@ -1109,9 +1111,10 @@ def write_custom_light_wireless(
         except Exception:
             pass
 
-    padded = bytes([*interleaved_frame, *([0] * (WIRELESS_PADDING_SIZE - len(interleaved_frame)))])
+    padded = bytes([*planar_frame, *([0] * (WIRELESS_PADDING_SIZE - len(planar_frame)))])
     _write_wireless_chunked(
         transport=transport,
         command=WIRELESS_CMD_CUSTOM_LIGHT_WRITE,
         payload=padded,
+        flag=group,
     )
