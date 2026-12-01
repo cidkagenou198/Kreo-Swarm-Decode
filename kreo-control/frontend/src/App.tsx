@@ -303,6 +303,9 @@ export default function App() {
   };
 
   const handleSelectKey = (uiKey: string, multiSelect: boolean) => {
+    // Picking keys ends "recolour the whole preset" mode: from now on a colour
+    // change paints only the selected keys and leaves every other key alone.
+    setActivePattern(null);
     if (multiSelect) {
       setSelectedKeys((prev) => {
         const next = new Set(prev);
@@ -330,6 +333,7 @@ export default function App() {
   };
 
   const handleQuickSelect = (group: string) => {
+    setActivePattern(null);
     if (group === "all") {
       setSelectedKeys(new Set(keys.map((k) => k.ui_key.toLowerCase())));
       return;
@@ -377,6 +381,9 @@ export default function App() {
 
   const handleChangeColor = (newColor: string) => {
     setCurrentColor(newColor);
+    // Paint mode: the picker only changes the brush. Already-painted keys keep
+    // their colour, so every key can have its own.
+    if (paintMode) return;
 
     if (activePattern === "glitch") {
       const glitch = generateCyberpunkGlitch(keys, newColor);
