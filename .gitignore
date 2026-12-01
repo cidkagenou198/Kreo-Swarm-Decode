@@ -35,3 +35,7 @@ Thumbs.db
 desktop.ini
 .idea/
 *.swp
+
+# REA agent skill (installed locally from rea-agents, see .mcp.json)
+.claude/skills/reverse-engineer-anything/
+.claude/settings.local.json
