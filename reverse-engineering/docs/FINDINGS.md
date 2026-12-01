@@ -889,3 +889,17 @@ Also observed: `SetGame` group 0 read back byte-identical to the written frame;
 groups 1–4 did not match (writes to them are not needed for display). Changing
 profile byte 5 had no visible effect in built-in static mode, whose colours come
 from all 7 palette entries of the mode's RGB-table row, not just the first.
+
+## Wireless `SetGame` write rules (verified live, 2026-12-02)
+
+- **Do not pad the 378-byte frame to 512 B.** As 37 chunks, the keyboard
+  silently ignored chunks 19 and 24 every time (resending them alone did not
+  help). Sent as 27 unpadded chunks, the frame read back byte-identical and
+  displayed correctly.
+- **Write colour group 0 only over the dongle.** Writing the same frame to
+  groups 1–4 (flag nibble 1–4) blanked the display; group 0 alone shows it.
+- **Chunk gap:** 15 ms is reliable (~0.46 s/frame, ~2 fps streaming). 8 ms and
+  4 ms dropped chunks in some frames; with no gap the keyboard briefly stopped
+  answering reads.
+- Reads also lose packets occasionally; `_read_wireless_stream` zero-fills
+  missing chunks, so a single read-back can show false mismatches.
