@@ -903,3 +903,31 @@ from all 7 palette entries of the mode's RGB-table row, not just the first.
   answering reads.
 - Reads also lose packets occasionally; `_read_wireless_stream` zero-fills
   missing chunks, so a single read-back can show false mismatches.
+
+## Wireless writes are acknowledged by echo (verified live, 2026-12-02)
+
+Every `0x13` write packet is echoed back by the keyboard, byte-identical,
+roughly 8 ms after it lands (first packet ~19 ms). The echo is the per-chunk
+ACK: send a chunk, wait for its echo (40 ms), resend if missing, then move on.
+
+| write method | back-to-back frames exact |
+|---|---|
+| blind, 15 ms per packet (old) | 0 / 8 runs (lost chunks, sometimes whole frames) |
+| blind + 50/150/300 ms between frames | 0–1 / 4 per setting |
+| echo-acknowledged (new) | 8 / 8 runs; ~0.36 s/frame, 2.6 fps streaming |
+
+Echoes themselves are occasionally lost (data landed anyway), so a missing
+echo after all retries is not proof of loss; resends are idempotent. Lasting
+writes (per-key design, restore after streaming) additionally read the frame
+back and resend any chunk that differs.
+
+Reads: a single `GetGame`/`GetLED` query sometimes misses a reply chunk.
+Re-querying and merging chunks across queries (data is static) gives complete
+reads; the old reader zero-filled missing chunks, which showed up as false
+colour mismatches.
+
+End-to-end check (`/api/lighting/readback` vs UI, all 82 keys, real keyboard):
+82 unique colours, single-key isolation, key groups, paint/select modes, all
+7 presets, brightness 2/4, profile activate, 7 streamed effects + restore,
+static gradient save: 37/38 pass; the one miss was 3 dark keys a few shades
+off for a single streamed frame (an unechoed chunk, overwritten next frame).
