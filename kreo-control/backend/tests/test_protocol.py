@@ -425,14 +425,18 @@ def test_write_custom_light_wireless_sends_group_in_flag_nibble(monkeypatch):
             self.written.append(bytes(data))
             return len(data)
 
+        def read(self, length=64, timeout_ms=200):
+            return b""  # never echoes -> timed fallback
+
     frame = bytes(range(256)) + bytes(protocol.CUSTOM_FRAME_SIZE - 256)
     sink = Sink()
     protocol.write_custom_light_wireless(sink, frame, group=3)
 
-    assert len(sink.written) == (protocol.CUSTOM_FRAME_SIZE + 13) // 14  # 27, unpadded
+    by_index = {p[3]: p for p in sink.written}  # first chunk is retried (no echo)
+    assert sorted(by_index) == list(range(27))  # 27 chunks, unpadded
     assert all(p[0] == 0x13 and p[1] == protocol.WIRELESS_CMD_CUSTOM_LIGHT_WRITE for p in sink.written)
-    assert all(p[4] >> 4 == 3 for p in sink.written)
-    assert b"".join(p[5 : 5 + (p[4] & 0x0F)] for p in sink.written) == frame
+    assert all(p[2] == 27 and p[4] >> 4 == 3 for p in sink.written)
+    assert b"".join(by_index[i][5 : 5 + (by_index[i][4] & 0x0F)] for i in range(27)) == frame
 
 
 def test_write_custom_light_wireless_rejects_bad_frame_size():
@@ -453,3 +457,128 @@ def test_custom_mode_profile_uses_flag_and_hardware_effect_zero():
     assert out[9] == 1 and out[10] == 0
     assert out[1] == live[1]  # device-owned, preserved
     assert parse_mode_id(out) == CUSTOM_MODE_ID
+
+
+class _LossyWireless:
+    """Replays a reply per query, dropping the chunk indices listed for that query."""
+
+    def __init__(self, frames, drops_per_query):
+        self.frames = frames
+        self.drops = list(drops_per_query)
+        self.queue: list[bytes] = []
+        self.queries = 0
+
+    def write(self, data):
+        drop = self.drops[self.queries] if self.queries < len(self.drops) else set()
+        self.queries += 1
+        self.queue = [f for i, f in enumerate(self.frames) if i not in drop]
+        return len(data)
+
+    def read(self, length=64, timeout_ms=200):
+        return self.queue.pop(0) if self.queue else b""
+
+
+def test_wireless_read_requeries_and_merges_dropped_chunks():
+    import kreo_control.device.protocol as protocol
+
+    frame = bytes((i * 7) & 0xFF for i in range(protocol.CUSTOM_FRAME_SIZE))
+    frames = protocol.build_wireless_packets(protocol.WIRELESS_CMD_CUSTOM_LIGHT_READ, frame)
+    fake = _LossyWireless(frames, [{3, 19}, {19}, set()])
+    assert protocol.read_custom_light_wireless(fake, 0) == frame
+    assert fake.queries == 3  # chunk 3 arrives on query 2, chunk 19 on query 3
+
+
+def test_wireless_read_raises_instead_of_zero_filling():
+    import kreo_control.device.protocol as protocol
+
+    frame = bytes(range(256)) + bytes(protocol.CUSTOM_FRAME_SIZE - 256)
+    frames = protocol.build_wireless_packets(protocol.WIRELESS_CMD_CUSTOM_LIGHT_READ, frame)
+    fake = _LossyWireless(frames, [{5}] * 10)
+    with pytest.raises(protocol.KreoTimeoutError, match=r"chunks \[5\]"):
+        protocol.read_custom_light_wireless(fake, 0)
+
+
+class _KeyboardSim:
+    """Stores SetGame chunks like the keyboard, can drop chosen write packets, answers GetGame."""
+
+    def __init__(self, size, drop_writes):
+        import kreo_control.device.protocol as protocol
+
+        self.p = protocol
+        self.mem = bytearray(size)
+        self.drop = set(drop_writes)  # ordinal numbers of write packets to lose
+        self.n = 0
+        self.out: list[bytes] = []
+
+    def write(self, data):
+        data = bytes(data)
+        if data[1] == self.p.WIRELESS_CMD_CUSTOM_LIGHT_WRITE:
+            self.n += 1
+            if self.n not in self.drop:
+                idx, ln = data[3], data[4] & 0x0F
+                self.mem[idx * 14 : idx * 14 + ln] = data[5 : 5 + ln]
+                self.out.append(data)  # the real keyboard echoes each landed chunk
+        elif data[1] == self.p.WIRELESS_CMD_CUSTOM_LIGHT_READ:
+            self.out = list(self.p.build_wireless_packets(self.p.WIRELESS_CMD_CUSTOM_LIGHT_READ, bytes(self.mem)))
+        return len(data)
+
+    def read(self, length=64, timeout_ms=200):
+        return self.out.pop(0) if self.out else b""
+
+
+def test_verified_write_repairs_a_dropped_chunk(monkeypatch):
+    import kreo_control.device.protocol as protocol
+
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    frame = bytes((i * 13 + 5) & 0xFF for i in range(protocol.CUSTOM_FRAME_SIZE))
+    sim = _KeyboardSim(protocol.CUSTOM_FRAME_SIZE, drop_writes={8})  # lose chunk index 7
+    assert protocol.write_custom_light_wireless_verified(sim, frame) is True
+    assert bytes(sim.mem) == frame
+    assert sim.n == 27 + 1  # full frame + one repaired chunk
+
+
+def test_verified_write_reports_failure_when_chunks_never_land(monkeypatch):
+    import kreo_control.device.protocol as protocol
+
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    class DeadChunk(_KeyboardSim):
+        def write(self, data):
+            if bytes(data)[1] == protocol.WIRELESS_CMD_CUSTOM_LIGHT_WRITE and bytes(data)[3] == 4:
+                return len(data)  # chunk 4 never lands, never echoes
+            return super().write(data)
+
+    frame = bytes([0x55]) * protocol.CUSTOM_FRAME_SIZE
+    sim = DeadChunk(protocol.CUSTOM_FRAME_SIZE, drop_writes=set())
+    assert protocol.write_custom_light_wireless_verified(sim, frame, rounds=2) is False
+
+
+
+def test_acked_write_resends_dropped_chunk_immediately(monkeypatch):
+    import kreo_control.device.protocol as protocol
+
+    monkeypatch.setattr(protocol.time, "sleep", lambda _s: None)
+    frame = bytes((i * 3 + 1) & 0xFF for i in range(protocol.CUSTOM_FRAME_SIZE))
+    sim = _KeyboardSim(protocol.CUSTOM_FRAME_SIZE, drop_writes={5, 6, 20})
+    protocol.write_custom_light_wireless(sim, frame)
+    assert bytes(sim.mem) == frame  # exact without any read-back repair
+    assert sim.n == 27 + 3
+
+
+def test_write_without_echo_falls_back_to_timed_pacing():
+    import kreo_control.device.protocol as protocol
+
+    class Silent:
+        def __init__(self):
+            self.written = []
+
+        def write(self, data):
+            self.written.append(bytes(data))
+            return len(data)
+
+        def read(self, length=64, timeout_ms=200):
+            return b""
+
+    t = Silent()
+    protocol._write_wireless_chunked(t, 0x04, bytes(128), chunk_delay=0)
+    # first chunk retried, then the rest sent once each
+    assert len(t.written) == protocol.WIRELESS_ACK_RETRIES + 1 + 9

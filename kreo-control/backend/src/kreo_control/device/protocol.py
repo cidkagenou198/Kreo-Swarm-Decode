@@ -789,6 +789,53 @@ def write_custom_light_wired(transport: HidTransport, planar_frame: bytes, group
 # ---------------------------------------------------------
 
 
+def _query_wireless_chunks(
+    transport: HidTransport,
+    query_cmd: int,
+    expected_response_cmd: int,
+    *,
+    flag: int = 0,
+    first_reply_s: float = 1.2,
+    idle_s: float = 0.3,
+) -> tuple[dict[int, bytes], int | None]:
+    """Send one query and collect whatever reply chunks arrive.
+
+    Returns ``(chunks_by_index, advertised_total)``; ``total`` is ``None`` when
+    the keyboard did not answer at all. Chunks can be missing: the 2.4 GHz link
+    drops packets, so callers must check completeness.
+    """
+    # Drain stale unread packets if any
+    for _ in range(50):
+        if len(transport.read(64, timeout_ms=5)) == 0:
+            break
+
+    body = bytes([query_cmd, 1, 0, (flag & 0x0F) << 4]) + bytes(14)
+    transport.write(bytes([WIRELESS_REPORT_ID, *body, calculate_wireless_checksum(body)]))
+
+    packets: dict[int, bytes] = {}
+    total: int | None = None
+    start = last = time.monotonic()
+    while total is None or len(packets) < total:
+        now = time.monotonic()
+        if total is None and now - start > first_reply_s:
+            break
+        if total is not None and now - last > idle_s:
+            break
+        packet = transport.read(64, timeout_ms=50)
+        if len(packet) == 0:
+            continue
+        payload = packet[1:] if packet[0] == WIRELESS_REPORT_ID else packet
+        if len(payload) < 5 or payload[0] != expected_response_cmd:
+            continue
+        last = time.monotonic()
+        total = payload[1]
+        declared = payload[3] & 0x0F
+        # Live frames carry the real chunk length in the low nibble, including a
+        # short final chunk (e.g. 2 bytes for the 128-byte profile).
+        packets[payload[2]] = payload[4 : 4 + (declared or WIRELESS_CHUNK_SIZE)]
+    return packets, total
+
+
 def _read_wireless_stream(
     transport: HidTransport,
     query_cmd: int,
@@ -796,61 +843,51 @@ def _read_wireless_stream(
     expected_bytes: int,
     *,
     flag: int = 0,
+    attempts: int = 4,
 ) -> bytes:
-    """Send a query with proper 20-byte framing and assemble multi-packet response chunks from wireless receiver.
+    """Read a multi-chunk reply from the 2.4 GHz receiver, re-querying until complete.
 
     `flag` is the caller-supplied high nibble of byte 4 (layer / group / page),
-    the same value `AccessData` takes as its second argument.
+    the same value `AccessData` takes as its second argument. Chunks from
+    repeated queries are merged (the data is static between queries). Raises
+    instead of zero-filling: a silently wrong frame is worse than an error.
     """
-    # Drain stale unread packets if any
-    for _ in range(50):
-        stale = transport.read(64, timeout_ms=5)
-        if len(stale) == 0:
-            break
-
-    body = bytes([query_cmd, 1, 0, (flag & 0x0F) << 4]) + bytes(14)
-    chk = calculate_wireless_checksum(body)
-    query = bytes([WIRELESS_REPORT_ID, *body, chk])
-    transport.write(query)
-
-    packets: dict[int, bytes] = {}
-    total_packets: int | None = None
-    start_time = time.monotonic()
-    last_packet_time = time.monotonic()
-
-    while total_packets is None or len(packets) < total_packets:
-        if total_packets is None and (time.monotonic() - start_time > 1.2):
-            raise KreoTimeoutError(
-                f"Keyboard did not respond to command {query_cmd} within 1.2s (device may be idle/asleep)"
-            )
-
-        if time.monotonic() - last_packet_time > 1.2 or time.monotonic() - start_time > 3.0:
-            if total_packets is not None and len(packets) > 0:
-                assembled = b"".join(packets.get(i, b"\x00" * WIRELESS_CHUNK_SIZE) for i in range(total_packets))
-                return assembled[:expected_bytes]
-            raise KreoTimeoutError(
-                f"Timed out reading command {query_cmd} chunks (received {len(packets)} of {total_packets})"
-            )
-
-        packet = transport.read(64, timeout_ms=100)
-        if len(packet) == 0:
+    merged: dict[int, bytes] = {}
+    total: int | None = None
+    for _ in range(max(1, attempts)):
+        packets, reply_total = _query_wireless_chunks(
+            transport, query_cmd, expected_response_cmd, flag=flag
+        )
+        if reply_total is None:
             continue
+        total = reply_total
+        for idx, chunk in packets.items():
+            merged.setdefault(idx, chunk)
+        if all(i in merged for i in range(total)):
+            return b"".join(merged[i] for i in range(total))[:expected_bytes]
 
-        last_packet_time = time.monotonic()
-        payload = packet[1:] if packet[0] == WIRELESS_REPORT_ID else packet
+    if total is None:
+        raise KreoTimeoutError(
+            f"Keyboard did not respond to command {query_cmd} (device may be idle/asleep)"
+        )
+    missing = [i for i in range(total) if i not in merged]
+    raise KreoTimeoutError(
+        f"Incomplete reply to command {query_cmd}: chunks {missing} of {total} never arrived"
+    )
 
-        if len(payload) < 5 or payload[0] != expected_response_cmd:
-            continue
 
-        total_packets = payload[1]
-        chunk_idx = payload[2]
-        declared = payload[3] & 0x0F
-        # Live frames carry the real chunk length in the low nibble, including a
-        # short final chunk (e.g. 2 bytes for the 128-byte profile).
-        packets[chunk_idx] = payload[4 : 4 + (declared or WIRELESS_CHUNK_SIZE)]
+WIRELESS_ACK_TIMEOUT_S = 0.04
+WIRELESS_ACK_RETRIES = 4
 
-    assembled = b"".join(packets.get(i, b"\x00" * WIRELESS_CHUNK_SIZE) for i in range(total_packets))
-    return assembled[:expected_bytes]
+
+def _await_wireless_echo(transport: HidTransport, packet: bytes, timeout_s: float) -> bool:
+    """Wait for the keyboard to echo `packet` back (its per-chunk acknowledgement)."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        reply = transport.read(64, timeout_ms=5)
+        if reply and bytes(reply[: len(packet)]) == packet:
+            return True
+    return False
 
 
 def _write_wireless_chunked(
@@ -861,13 +898,36 @@ def _write_wireless_chunked(
     flag: int = 0,
     total: int | None = None,
     chunk_delay: float = 0.015,
+    acked: bool = True,
 ) -> None:
     """Send `payload` in 14-byte chunks using the 20-byte `0x13` framing.
 
     `flag` is the caller-supplied high nibble of byte 4 (layer / group / page),
     matching `AccessData(cmd, nibble, buf, len, ...)`.
+
+    Verified live 2026-12-02: the keyboard echoes every write packet back about
+    8 ms after it lands. Waiting for that echo and resending on timeout makes
+    writes exact; blind 15 ms pacing lost chunks (and whole frames) when sent
+    back-to-back. If the first chunk is never echoed, the command does not ack
+    and the rest is sent with the old fixed `chunk_delay` pacing.
     """
-    for packet in build_wireless_packets(command, payload, flag=flag, total=total):
+    packets = build_wireless_packets(command, payload, flag=flag, total=total)
+    if acked:
+        for _ in range(64):  # drop stale replies so they cannot pass as echoes
+            if not transport.read(64, timeout_ms=1):
+                break
+    for index, packet in enumerate(packets):
+        if acked:
+            for _attempt in range(WIRELESS_ACK_RETRIES + 1):
+                transport.write(packet)
+                if _await_wireless_echo(transport, packet, WIRELESS_ACK_TIMEOUT_S):
+                    break
+            else:
+                if index == 0:
+                    acked = False  # no echo at all: fall back to timed pacing
+                # A missing echo is not proof of loss (echoes drop too); resends
+                # are idempotent, so carry on with the next chunk.
+            continue
         transport.write(packet)
         if chunk_delay > 0:
             time.sleep(chunk_delay)
@@ -1062,6 +1122,44 @@ def write_light_table_wireless(transport: HidTransport, light_table: bytes) -> N
         command=WIRELESS_CMD_LIGHT_TABLE_WRITE,
         payload=padded,
     )
+
+
+def write_custom_light_wireless_verified(
+    transport: HidTransport,
+    planar_frame: bytes,
+    *,
+    group: int = 0,
+    rounds: int = 2,
+) -> bool:
+    """Write a planar frame, read it back, and resend only the chunks that did not land.
+
+    The 2.4 GHz link occasionally drops a write packet, leaving that chunk's 14
+    bytes stale. Returns True once the keyboard holds the exact frame. A round
+    that still fails resends the whole frame.
+    """
+    write_custom_light_wireless(transport, planar_frame, group=group)
+    packets = build_wireless_packets(WIRELESS_CMD_CUSTOM_LIGHT_WRITE, bytes(planar_frame), flag=group)
+    for attempt in range(rounds + 1):
+        try:
+            back = read_custom_light_wireless(transport, group)
+        except KreoTimeoutError:
+            return False
+        bad = sorted(
+            {i // WIRELESS_CHUNK_SIZE for i in range(len(planar_frame)) if back[i] != planar_frame[i]}
+        )
+        if not bad:
+            return True
+        if attempt == rounds:
+            return False
+        if attempt == 0:
+            for idx in bad:
+                for _ in range(WIRELESS_ACK_RETRIES + 1):
+                    transport.write(packets[idx])
+                    if _await_wireless_echo(transport, packets[idx], WIRELESS_ACK_TIMEOUT_S):
+                        break
+        else:
+            write_custom_light_wireless(transport, planar_frame, group=group)
+    return False
 
 
 def read_custom_light_wireless(transport: HidTransport, group: int = 0) -> bytes:
