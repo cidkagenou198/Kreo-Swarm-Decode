@@ -69,7 +69,7 @@ def stream_ambience_frame(request: AmbienceStreamFrameRequest) -> dict[str, Any]
     """High-speed streaming endpoint for client-side screen sampler frames."""
     try:
         controller.keyboard.connect()
-        controller.keyboard.set_per_key_lighting(request.colors)
+        controller.keyboard.stream_frame(request.colors)
         return {"status": "ok", "keys_updated": len(request.colors)}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to stream frame to keyboard: {exc}")
