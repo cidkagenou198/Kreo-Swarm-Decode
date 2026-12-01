@@ -260,47 +260,51 @@ class KreoKeyboard:
 
         return keys
 
+    def _ensure_custom_mode(self, transport: HidTransport, dev: DeviceDescriptor) -> None:
+        """Switch the keyboard to Custom Per-Key mode (277) unless it is already active."""
+        if self._cached_profile is None:
+            try:
+                if dev.connection_type == ConnectionType.WIRED:
+                    self._cached_profile = read_profile_wired(transport)
+                else:
+                    self._cached_profile = read_profile_wireless(transport)
+            except Exception:
+                self._cached_profile = bytes([0x00] * 128)
+
+        current_mode = parse_mode_id(self._cached_profile) if self._cached_profile else None
+        current_brightness = (
+            self._cached_profile[2]
+            if self._cached_profile and len(self._cached_profile) > 2
+            else 0
+        )
+        if (
+            current_mode != CUSTOM_MODE_ID
+            or self._current_mode_id != CUSTOM_MODE_ID
+            or current_brightness < 1
+        ):
+            updated_profile = build_profile_write(
+                self._cached_profile or bytes([0x00] * 128),
+                mode_id=CUSTOM_MODE_ID,
+                brightness_level=4,
+                speed=0,
+                effect_type=1,
+            )
+            if dev.connection_type == ConnectionType.WIRED:
+                write_profile_wired(transport, updated_profile)
+            else:
+                write_profile_wireless(transport, updated_profile)
+            self._cached_profile = updated_profile
+            time.sleep(0.04)
+
+        self._current_mode_id = CUSTOM_MODE_ID
+
     def set_per_key_lighting(self, edits: dict[str, str]) -> list[KeyLedInfo]:
         """Apply custom colors to keys and activate Custom Per-Key mode (277)."""
         with self._lock:
             transport, dev = self._ensure_connected()
 
             # 1. Switch to custom mode 277 if not already active
-            if self._cached_profile is None:
-                try:
-                    if dev.connection_type == ConnectionType.WIRED:
-                        self._cached_profile = read_profile_wired(transport)
-                    else:
-                        self._cached_profile = read_profile_wireless(transport)
-                except Exception:
-                    self._cached_profile = bytes([0x00] * 128)
-
-            current_mode = parse_mode_id(self._cached_profile) if self._cached_profile else None
-            current_brightness = (
-                self._cached_profile[2]
-                if self._cached_profile and len(self._cached_profile) > 2
-                else 0
-            )
-            if (
-                current_mode != CUSTOM_MODE_ID
-                or self._current_mode_id != CUSTOM_MODE_ID
-                or current_brightness < 1
-            ):
-                updated_profile = build_profile_write(
-                    self._cached_profile or bytes([0x00] * 128),
-                    mode_id=CUSTOM_MODE_ID,
-                    brightness_level=4,
-                    speed=0,
-                    effect_type=1,
-                )
-                if dev.connection_type == ConnectionType.WIRED:
-                    write_profile_wired(transport, updated_profile)
-                else:
-                    write_profile_wireless(transport, updated_profile)
-                self._cached_profile = updated_profile
-                time.sleep(0.04)
-
-            self._current_mode_id = CUSTOM_MODE_ID
+            self._ensure_custom_mode(transport, dev)
 
             # 2. Build and write custom light frame (planar format for both wired and wireless)
             # Static analysis: one frame per colour group (GaoshouGroupNum, default 1)
@@ -339,3 +343,36 @@ class KreoKeyboard:
                 )
 
             return keys
+
+    # ------------------------------------------------------------------
+    # Live effect streaming
+    # ------------------------------------------------------------------
+
+    def stream_frame(self, colors: dict[str, str]) -> bytes:
+        """Push one animation frame as fast as the transport allows.
+
+        Unlike :meth:`set_per_key_lighting` this writes colour group 0 only, with
+        no inter-group delay, and does not persist the frame: the saved per-key
+        design stays in ``_cached_custom_frame`` so :meth:`end_stream` can restore
+        it. Keys missing from ``colors`` keep their saved colour.
+        """
+        with self._lock:
+            transport, dev = self._ensure_connected()
+            self._ensure_custom_mode(transport, dev)
+            base_frame = self._cached_custom_frame or self._load_persisted_frame()
+            frame = build_planar_custom_frame(colors, base_frame)
+            if dev.connection_type == ConnectionType.WIRED:
+                write_custom_light_wired(transport, frame, group=0)
+            else:
+                write_custom_light_wireless(transport, frame, group=0)
+            return frame
+
+    def end_stream(self) -> None:
+        """Put the saved per-key design back after an effect stream."""
+        with self._lock:
+            transport, dev = self._ensure_connected()
+            frame = self._cached_custom_frame or self._load_persisted_frame()
+            if dev.connection_type == ConnectionType.WIRED:
+                write_custom_light_wired(transport, frame, group=0)
+            else:
+                write_custom_light_wireless(transport, frame, group=0)

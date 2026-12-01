@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import time
+from typing import Any
+
 from fastapi import APIRouter, HTTPException
 from kreo_control.device.keyboard import KreoKeyboard
 from kreo_control.lighting.constants import LIGHTING_MODES, MODE_NAME_TO_ID
@@ -10,6 +13,7 @@ from kreo_control.lighting.models import (
     KeyLedInfo,
     LightingState,
     PerKeyApplyRequest,
+    StreamFrameRequest,
 )
 
 router = APIRouter(prefix="/api/lighting", tags=["Lighting"])
@@ -118,3 +122,31 @@ def apply_batch_key_lighting(request: BatchKeyApplyRequest) -> list[KeyLedInfo]:
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to apply batch lighting: {exc}")
 
+
+
+@router.post("/stream")
+def stream_frame(request: StreamFrameRequest) -> dict[str, Any]:
+    """Push one live effect frame (colour group 0, not persisted).
+
+    The client renders the effect and calls this once per frame, waiting for the
+    response before sending the next, so frames never queue up behind slow links.
+    """
+    try:
+        kb = KreoKeyboard.auto_connect()
+        start = time.perf_counter()
+        kb.stream_frame(request.colors)
+        return {"status": "ok", "write_ms": round((time.perf_counter() - start) * 1000, 1)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid frame: {exc}")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to stream frame: {exc}")
+
+
+@router.post("/stream/stop")
+def stop_stream() -> dict[str, str]:
+    """Restore the saved per-key design after an effect stream."""
+    try:
+        KreoKeyboard.auto_connect().end_stream()
+        return {"status": "ok"}
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to restore saved lighting: {exc}")

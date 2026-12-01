@@ -60,3 +60,7 @@ class PerKeyApplyRequest(BaseModel):
 class BatchKeyApplyRequest(BaseModel):
     group: str  # "all", "wasd", "qwer", "arrows", "numbers", "functions"
     color: str  # "#FF0000"
+
+
+class StreamFrameRequest(BaseModel):
+    colors: dict[str, str] = Field(..., description="Mapping of ui_key to #RRGGBB for one animation frame")
