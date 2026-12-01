@@ -26,6 +26,7 @@ import { SvgKeyboardSurface } from "./components/SvgKeyboardSurface";
 import { StudioToolbar, PresetGrid, PresetDef } from "./components/BoardActionsBar";
 import { ColorPickerPanel } from "./components/ColorPickerPanel";
 import { ProfileModal } from "./components/ProfileModal";
+import { EffectStudio } from "./components/EffectStudio";
 import {
   Aurora,
   BlendCursor,
@@ -875,7 +876,8 @@ export default function App() {
                 {[
                   ["canvas", "01 Canvas"],
                   ["presets", "02 Presets"],
-                  ["colour", "03 Colour"],
+                  ["effects", "03 Effects"],
+                  ["colour", "04 Colour"],
                 ].map(([id, label]) => (
                   <button key={id} onClick={() => scrollTo(id)} className="group relative py-1 transition-colors hover:text-bone">
                     {label}
@@ -1075,9 +1077,30 @@ export default function App() {
           </div>
         </section>
 
+        {/* ============================ EFFECT STUDIO ============================ */}
+        <section id="effects" className="mx-auto max-w-[1480px] scroll-mt-16 px-6 pb-24 md:px-10">
+          <SectionLabel
+            index="03"
+            title="Effect studio"
+            meta="Design animated per-key effects"
+            right={<span className="eyebrow">{isWireless || isWired ? "Streams live to the keyboard" : "Preview only"}</span>}
+          />
+          <div className="reveal mt-10">
+            <EffectStudio
+              keys={keys}
+              baseColors={displayColors}
+              selectedKeys={selectedKeys}
+              onSelectKey={(uiKey) => handleSelectKey(uiKey, true)}
+              connected={isWireless || isWired}
+              onCommitStatic={commitPerKeyEdits}
+              onToast={showToast}
+            />
+          </div>
+        </section>
+
         {/* ============================ COLOUR + HARDWARE ============================ */}
         <section id="colour" className="mx-auto max-w-[1480px] scroll-mt-16 px-6 pb-24 md:px-10">
-          <SectionLabel index="03" title="Colour & hardware" meta="Applies to current selection" />
+          <SectionLabel index="04" title="Colour & hardware" meta="Applies to current selection" />
           <div className="mt-10 grid grid-cols-1 gap-4 xl:grid-cols-[1fr_380px]">
             <div className="reveal">
               <ColorPickerPanel
