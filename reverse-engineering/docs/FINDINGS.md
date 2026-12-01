@@ -869,3 +869,23 @@ All 83 keys as `x1,y1,x2,y2, 0x02,<hid usage>,0x00,<matrix index>` (indices
   = Insert/ScrLk/Pause/Home, vendor `07`/`08` codes on 1–4, arrows, `-`/`=`).
 - Still open: confirm the planar custom-light frame uses the same index with a
   one-key LED walk.
+
+## Custom per-key mode = flag 1 + hardware effect 0 (verified live, 2026-12-02)
+
+On `3554:FA09`, with an all-blue planar frame stored in `SetGame` group 0:
+
+| profile byte 9 (custom flag) | byte 10 (hw effect) | result |
+|---|---|---|
+| 1 | 21 (`0x15`, what `kreo_control` wrote) | **all LEDs dark** |
+| 0 | 1 | built-in effect with the 7-colour palette |
+| 1 | 0 | **all keys solid blue** (per-key frame shown) |
+
+This matches `LedOpt19=21,0,...` (logical id 21, hardware effect 0). Profile
+writes are stored verbatim (read-back identical), so the firmware does not
+reject effect 21: it simply renders nothing for it. Byte 1 is left as the
+device reported it. Tool: `tools/hid-probes/profile_poke.py`.
+
+Also observed: `SetGame` group 0 read back byte-identical to the written frame;
+groups 1–4 did not match (writes to them are not needed for display). Changing
+profile byte 5 had no visible effect in built-in static mode, whose colours come
+from all 7 palette entries of the mode's RGB-table row, not just the first.
