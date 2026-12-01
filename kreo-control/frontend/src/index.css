@@ -4,11 +4,86 @@
 
 :root {
   color-scheme: dark;
+  --accent: #c8ff3d;
 }
 
+html,
 body {
   margin: 0;
-  background-color: #0b0f17;
-  color: #e2e8f0;
+  background-color: #050507;
+  color: #ecebe6;
+  font-family: "Space Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
+::selection {
+  background: var(--accent);
+  color: #050507;
+}
+
+/* Custom cursor hides the native one on fine pointers */
+@media (pointer: fine) {
+  .has-custom-cursor,
+  .has-custom-cursor * {
+    cursor: none !important;
+  }
+}
+
+/* Thin scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2b2b34 transparent;
+}
+
+@layer components {
+  .eyebrow {
+    @apply font-mono text-[10px] uppercase tracking-[0.22em] text-ink-400;
+  }
+  .hairline {
+    @apply border-white/[0.07];
+  }
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.02] px-3 py-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-300 transition-colors duration-300 hover:border-white/25 hover:text-bone;
+  }
+  .chip-active {
+    @apply border-[color:var(--accent)] text-bone;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .btn-ghost {
+    @apply inline-flex items-center gap-2 rounded-full border border-white/[0.09] px-4 py-2 font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-300 transition-colors duration-300 hover:border-white/30 hover:text-bone disabled:opacity-40;
+  }
+  .text-outline {
+    -webkit-text-stroke: 1px rgba(236, 235, 230, 0.35);
+    color: transparent;
+  }
+}
+
+/* Range input styled as a hairline track */
+input[type="range"].range-line {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  height: 24px;
+}
+input[type="range"].range-line::-webkit-slider-runnable-track {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.15);
+}
+input[type="range"].range-line::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px rgba(5, 5, 7, 1), 0 0 18px var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

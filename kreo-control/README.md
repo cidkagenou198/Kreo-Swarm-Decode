@@ -16,19 +16,17 @@ kreo-control/
 │   │   ├── lighting/               # RGB models, 126-key dual matrix builder (ANSI 82)
 │   │   └── profiles/               # Persistent JSON profile store & hardware flasher
 │   ├── scripts/                    # Live hardware verification test scripts
-│   └── tests/                      # Pytest hardware and protocol tests (24 passing)
+│   └── tests/                      # Pytest protocol / API / lighting tests
 │
-├── frontend/                       # React 18 / TypeScript / Tailwind CSS / Vite
+├── frontend/                       # React 18 / TypeScript / Tailwind CSS / Vite / GSAP
 │   ├── public/keyboard/swarm75/    # Vector SVG overlays and key metadata
 │   └── src/
 │       ├── components/
-│       │   ├── DisplayMapperPanel.tsx  # Virtual Display Layout & Keyboard Screen Overlay
-│       │   ├── ProfileModal.tsx        # Profile switcher & management drawer
+│       │   ├── ui/primitives.tsx       # GSAP motion primitives (spotlight, magnetic, marquee…)
 │       │   ├── SvgKeyboardSurface.tsx  # Photorealistic SVG keyboard canvas
-│       │   ├── KeyboardLayout.tsx      # Tactical mechanical grid layout
-│       │   ├── BoardActionsBar.tsx     # Undo/Redo & quick pattern generators
-│       │   ├── ColorPickerPanel.tsx    # Precision RGB hex palette picker
-│       │   └── EffectsPanel.tsx        # Hardware preset effects simulator
+│       │   ├── BoardActionsBar.tsx     # Studio toolbar + preset grid
+│       │   ├── ColorPickerPanel.tsx    # RGB colour picker & palettes
+│       │   └── ProfileModal.tsx        # Profile library drawer
 │       └── lib/                        # Math effects & screen sampling utilities
 │
 ├── start-app.bat                   # One-click Windows desktop launcher

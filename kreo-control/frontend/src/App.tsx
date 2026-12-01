@@ -1,20 +1,18 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, CSSProperties } from "react";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
 import {
-  Keyboard,
   RefreshCw,
   Wifi,
   Usb,
-  Zap,
   CheckCircle2,
   AlertCircle,
-  FolderOpen,
   ChevronDown,
-  Plus,
   Check,
-  Sliders,
-  Info,
   Cpu,
   X,
+  ArrowUpRight,
+  ArrowDown,
 } from "lucide-react";
 import {
   DeviceStatusResponse,
@@ -25,9 +23,21 @@ import {
   ProfilesListResponse,
 } from "./types";
 import { SvgKeyboardSurface } from "./components/SvgKeyboardSurface";
-import { BoardActionsBar } from "./components/BoardActionsBar";
+import { StudioToolbar, PresetGrid, PresetDef } from "./components/BoardActionsBar";
 import { ColorPickerPanel } from "./components/ColorPickerPanel";
 import { ProfileModal } from "./components/ProfileModal";
+import {
+  Aurora,
+  BlendCursor,
+  Grain,
+  Magnetic,
+  Marquee,
+  NumberTicker,
+  SectionLabel,
+  SplitReveal,
+  SpotlightCard,
+  cx,
+} from "./components/ui/primitives";
 import {
   generateGamerHighlight,
   generateRainbowWave,
@@ -35,6 +45,27 @@ import {
   generateGravaStarFluidWave,
   generateCyberpunkGlitch,
 } from "./lib/lightingEffects";
+
+/** UI accent follows the picked LED colour, with a fallback when it is too dark to read. */
+function accentFor(hex: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return "#c8ff3d";
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255,
+    g = (n >> 8) & 255,
+    b = n & 255;
+  const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  return lum < 0.12 ? "#c8ff3d" : hex;
+}
+
+const QUICK_GROUPS: { id: string; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "wasd", label: "WASD" },
+  { id: "arrows", label: "Arrows" },
+  { id: "numbers", label: "1 – 0" },
+  { id: "functions", label: "F1 – F12" },
+  { id: "modifiers", label: "Mods" },
+];
 
 async function parseResponse<T>(res: Response, fallbackError: string): Promise<T> {
   const text = await res.text();
@@ -104,6 +135,7 @@ export default function App() {
 
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
+  const [pulse, setPulse] = useState<number>(0);
   const [feedback, setFeedback] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
   const showToast = (message: string, type: "success" | "error" = "success") => {
@@ -509,6 +541,7 @@ export default function App() {
       setHistory([{}]);
       setHistoryIndex(0);
 
+      setPulse((p) => p + 1);
       showToast("Saved custom lighting to keyboard hardware!");
 
       const newState = await safeFetchJson<LightingState>("/api/lighting/state");
@@ -570,6 +603,7 @@ export default function App() {
         setHistoryIndex(0);
       }
 
+      setPulse((p) => p + 1);
       showToast(`Activated profile '${activated.name}' on keyboard!`);
       setIsProfileDropdownOpen(false);
     } catch (err: any) {
@@ -686,270 +720,366 @@ export default function App() {
   };
 
   const stagedCount = Object.keys(stagedEdits).length;
+  const accent = accentFor(currentColor);
+  const isWireless = backendOnline && deviceStatus?.device?.connection_type === "wireless";
+  const isWired = backendOnline && !!deviceStatus?.connected && !isWireless;
+  const linkLabel = isWireless ? "2.4 GHz" : isWired ? "USB" : "Offline";
+
+  const scrollTo = (id: string) =>
+    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+
+  const withPulse = (fn: () => void) => () => {
+    setPulse((p) => p + 1);
+    fn();
+  };
+
+  const presets: PresetDef[] = [
+    {
+      id: "solid",
+      name: "Solid Fill",
+      blurb: "Every key, one colour.",
+      preview: (a) => a,
+      onApply: withPulse(handleSolidFill),
+    },
+    {
+      id: "split",
+      name: "Alpha / Mod Split",
+      blurb: "Alphas in your colour, modifiers in violet.",
+      preview: (a) => `linear-gradient(90deg, #7B2CBF 0 18%, ${a} 18% 82%, #7B2CBF 82%)`,
+      onApply: withPulse(handleTwoColorSplit),
+    },
+    {
+      id: "rainbow",
+      name: "Rainbow Wave",
+      blurb: "Full spectrum, column by column.",
+      preview: () => "linear-gradient(90deg,#ff0040,#ff8a00,#ffe600,#00ff66,#00e5ff,#3a5bff,#b100ff)",
+      onApply: withPulse(handleRainbowWave),
+    },
+    {
+      id: "fluid",
+      name: "Mercury Fluid",
+      blurb: "Multi-harmonic liquid plasma.",
+      preview: () =>
+        "radial-gradient(circle at 20% 40%,#00e5ff,transparent 45%),radial-gradient(circle at 70% 60%,#b100ff,transparent 50%),radial-gradient(circle at 45% 20%,#ff00aa,transparent 40%),#0a0a1a",
+      onApply: withPulse(handleGravaStarFluid),
+    },
+    {
+      id: "gamer",
+      name: "FPS Gamer",
+      blurb: "WASD, arrows & space lit. Rest dimmed.",
+      preview: (a) =>
+        `linear-gradient(90deg,#111827 0 12%, ${a} 12% 30%, #111827 30% 78%, ${a} 78% 92%, #111827 92%)`,
+      onApply: withPulse(handleGamerHighlight),
+    },
+    {
+      id: "glitch",
+      name: "Cyber Glitch",
+      blurb: "Random clusters in your colour.",
+      preview: (a) =>
+        `repeating-linear-gradient(90deg, ${a} 0 6px, transparent 6px 14px, ${a} 14px 16px, transparent 16px 30px), #0b0b10`,
+      onApply: withPulse(handleCyberGlitch),
+    },
+    {
+      id: "blackout",
+      name: "Blackout",
+      blurb: "All LEDs off.",
+      preview: () => "repeating-linear-gradient(135deg,#0e0e12 0 8px,#16161c 8px 16px)",
+      onApply: withPulse(handleClearBoard),
+    },
+  ];
+
+  /* ---------------- Motion ---------------- */
+  const rootRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLElement>(null);
+
+  // Intro choreography
+  useGSAP(
+    () => {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      gsap
+        .timeline()
+        .from(".intro-bar", { yPercent: -100, duration: 1, ease: "expo.out" })
+        .from(".intro-fade", { opacity: 0, y: 16, stagger: 0.06, duration: 0.8, ease: "power3.out" }, 0.3);
+    },
+    { scope: rootRef }
+  );
+
+  // Scroll reveals inside the app's own scroll container
+  useGSAP(
+    () => {
+      const root = scrollRef.current;
+      if (!root || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const targets = gsap.utils.toArray<HTMLElement>(".reveal, .reveal-stagger > *", root);
+      gsap.set(targets, { opacity: 0, y: 48 });
+      const io = new IntersectionObserver(
+        (entries) => {
+          const visible = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+          if (!visible.length) return;
+          gsap.to(visible, { opacity: 1, y: 0, duration: 1, ease: "expo.out", stagger: 0.07 });
+          visible.forEach((v) => io.unobserve(v));
+        },
+        { root, threshold: 0.12 }
+      );
+      targets.forEach((t) => io.observe(t));
+      return () => io.disconnect();
+    },
+    { scope: rootRef }
+  );
+
+  // Toast entrance + lifetime bar
+  useGSAP(
+    () => {
+      if (!feedback) return;
+      gsap.from(".toast", { y: 40, opacity: 0, duration: 0.6, ease: "expo.out" });
+      gsap.fromTo(".toast-life", { scaleX: 1 }, { scaleX: 0, duration: 3.5, ease: "none" });
+    },
+    { scope: rootRef, dependencies: [feedback] }
+  );
 
   return (
-    <div className="flex h-screen w-screen bg-[#090d14] text-slate-100 font-sans select-none overflow-hidden flex-col">
-      {/* Backend Offline Warning Banner */}
+    <div
+      ref={rootRef}
+      className="relative flex h-screen w-screen flex-col overflow-hidden bg-ink-950 font-sans text-bone"
+      style={{ ["--accent" as any]: accent } as CSSProperties}
+    >
+      <Grain />
+      <BlendCursor />
+
       {!backendOnline && (
-        <div className="bg-red-950/90 border-b border-red-800 text-red-200 px-6 py-2 flex items-center justify-between text-xs font-medium z-50">
-          <div className="flex items-center space-x-2">
-            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
-            <span>
-              <strong>Backend Disconnected:</strong> Cannot reach API server at http://127.0.0.1:8000.
-              Please start the backend (run <code>start-app.ps1</code>).
-            </span>
-          </div>
-          <button
-            onClick={fetchAll}
-            className="px-3 py-1 rounded bg-red-800 hover:bg-red-700 text-white font-bold text-xs"
-          >
-            Retry Connection
+        <div className="z-50 flex items-center justify-between gap-4 border-b border-red-500/30 bg-red-950/60 px-8 py-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-red-200 backdrop-blur">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="h-3.5 w-3.5 text-red-400" />
+            Backend unreachable at 127.0.0.1:8000 — run start-app.ps1
+          </span>
+          <button onClick={fetchAll} className="rounded-full border border-red-400/40 px-3 py-1 hover:bg-red-500/20">
+            Retry
           </button>
         </div>
       )}
 
-      {/* Main Studio Area */}
-      <main className="flex-1 flex flex-col bg-[#090d14] overflow-y-auto">
-        {/* Top Header Bar */}
-        <header className="h-16 border-b border-slate-800/80 px-8 flex items-center justify-between bg-[#0b101a]/70 backdrop-blur-md sticky top-0 z-20">
-          <div className="flex items-center space-x-5">
-            {/* Logo */}
-            <div className="flex items-center space-x-3">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-purple-900/30">
-                <Zap className="w-5 h-5 text-white" />
-              </div>
-              <div>
-                <h1 className="text-base font-bold tracking-wider text-white uppercase">Kreo Control</h1>
-                <span className="text-[10px] text-purple-400 font-mono tracking-wider">Swarm 75 Studio</span>
-              </div>
+      <main ref={scrollRef} className="relative flex-1 overflow-y-auto overflow-x-hidden scroll-smooth">
+        {/* ============================ NAV ============================ */}
+        <header className="intro-bar sticky top-0 z-40 border-b border-white/[0.06] bg-ink-950/70 backdrop-blur-xl">
+          <div className="mx-auto flex h-16 max-w-[1480px] items-center justify-between gap-6 px-6 md:px-10">
+            <div className="flex items-center gap-8">
+              <button onClick={() => scrollTo("canvas")} className="flex items-center gap-2.5">
+                <span className="relative flex h-7 w-7 items-center justify-center">
+                  <span className="absolute inset-0 animate-spin-slow rounded-full border border-dashed border-[color:var(--accent)]" />
+                  <span className="h-2 w-2 rounded-full bg-[color:var(--accent)] shadow-[0_0_12px_var(--accent)]" />
+                </span>
+                <span className="font-display text-[15px] font-semibold tracking-tight">
+                  KREO<span className="text-ink-500">/</span>CTRL
+                </span>
+              </button>
+              <nav className="hidden items-center gap-6 font-mono text-[10.5px] uppercase tracking-[0.18em] text-ink-400 lg:flex">
+                {[
+                  ["canvas", "01 Canvas"],
+                  ["presets", "02 Presets"],
+                  ["colour", "03 Colour"],
+                ].map(([id, label]) => (
+                  <button key={id} onClick={() => scrollTo(id)} className="group relative py-1 transition-colors hover:text-bone">
+                    {label}
+                    <span className="absolute -bottom-0.5 left-0 h-px w-full origin-right scale-x-0 bg-bone transition-transform duration-500 group-hover:origin-left group-hover:scale-x-100" />
+                  </button>
+                ))}
+              </nav>
             </div>
 
-            {/* Connection Status Pill */}
-            <div className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs">
-              <Keyboard className="w-3.5 h-3.5 text-purple-400" />
-              <span className="font-semibold text-slate-200">Swarm 75:</span>
-              {backendOnline && deviceStatus?.device?.connection_type === "wireless" ? (
-                <span className="text-emerald-400 font-medium flex items-center gap-1">
-                  <Wifi className="w-3 h-3" /> 2.4 GHz Wireless
-                </span>
-              ) : backendOnline && deviceStatus?.connected ? (
-                <span className="text-indigo-400 font-medium flex items-center gap-1">
-                  <Usb className="w-3 h-3" /> Wired USB
-                </span>
-              ) : (
-                <span className="text-red-400 font-medium flex items-center gap-1">
-                  <AlertCircle className="w-3 h-3" /> Disconnected
-                </span>
-              )}
-              {lightingState && (
-                <span className="text-[10px] text-purple-300 font-mono border-l border-slate-700 pl-2 ml-1">
-                  {lightingState.mode_name}
-                </span>
-              )}
-              <button
-                onClick={() => setIsDiagOpen(true)}
-                title="Hardware Diagnostics & Protocol Spec"
-                className="ml-1 p-0.5 rounded text-slate-400 hover:text-purple-300 hover:bg-slate-800 transition"
-              >
-                <Info className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Profile Dropdown Selector */}
-            <div className="relative" ref={dropdownRef}>
-              <button
-                onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)}
-                className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-purple-800/50 hover:border-purple-600 text-slate-200 hover:text-white transition shadow-sm text-xs font-medium"
-              >
-                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-slate-400">Profile:</span>
-                <span className="font-bold text-purple-300">{activeProfile?.name || "Default"}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+            <div className="flex items-center gap-2">
+              <button onClick={() => setIsDiagOpen(true)} className="chip" title="Hardware diagnostics">
+                <span
+                  className={cx(
+                    "h-1.5 w-1.5 rounded-full",
+                    isWireless || isWired ? "bg-emerald-400 shadow-[0_0_8px_#34d399]" : "bg-red-500"
+                  )}
+                />
+                {isWireless ? <Wifi className="h-3 w-3" /> : isWired ? <Usb className="h-3 w-3" /> : null}
+                Swarm 75 · {linkLabel}
               </button>
 
-              {isProfileDropdownOpen && (
-                <div className="absolute left-0 mt-2 w-64 rounded-xl bg-[#0f1420] border border-slate-800 shadow-2xl py-1 z-30 animate-fade-in divide-y divide-slate-800/60">
-                  <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Switch Active Profile
-                  </div>
-                  <div className="py-1 max-h-56 overflow-y-auto">
-                    {profiles.map((p) => {
-                      const isActive = p.id === activeProfileId;
-                      return (
-                        <button
-                          key={p.id}
-                          onClick={() => handleActivateProfile(p.id)}
-                          className={`w-full flex items-center justify-between px-3 py-2 text-xs transition text-left ${
-                            isActive
-                              ? "bg-purple-950/40 text-purple-300 font-semibold"
-                              : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-                          }`}
-                        >
-                          <div className="truncate pr-2">
-                            <div>{p.name}</div>
-                            <div className="text-[10px] text-slate-500 font-mono">
-                              {p.lighting.mode_name}
-                            </div>
-                          </div>
-                          {isActive && <Check className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="p-1">
+              {/* Profile switcher */}
+              <div className="relative" ref={dropdownRef}>
+                <button onClick={() => setIsProfileDropdownOpen(!isProfileDropdownOpen)} className="chip">
+                  <span className="max-w-[140px] truncate normal-case tracking-normal text-bone">
+                    {activeProfile?.name || "Default"}
+                  </span>
+                  <ChevronDown
+                    className={cx("h-3 w-3 transition-transform duration-300", isProfileDropdownOpen && "rotate-180")}
+                  />
+                </button>
+                {isProfileDropdownOpen && (
+                  <div className="absolute right-0 mt-2 w-72 overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-900/95 shadow-2xl backdrop-blur-xl">
+                    <div className="eyebrow px-4 pb-2 pt-4">Switch profile</div>
+                    <div className="max-h-64 overflow-y-auto pb-2">
+                      {profiles.map((p) => {
+                        const isActive = p.id === activeProfileId;
+                        return (
+                          <button
+                            key={p.id}
+                            onClick={() => handleActivateProfile(p.id)}
+                            className={cx(
+                              "flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors",
+                              isActive ? "text-bone" : "text-ink-300 hover:bg-white/[0.04] hover:text-bone"
+                            )}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-sm">{p.name}</span>
+                              <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-ink-500">
+                                {p.lighting.mode_name}
+                              </span>
+                            </span>
+                            {isActive && <Check className="h-3.5 w-3.5 text-[color:var(--accent)]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <button
                       onClick={() => {
                         setIsProfileDropdownOpen(false);
                         setIsProfileModalOpen(true);
                       }}
-                      className="w-full flex items-center space-x-2 px-3 py-1.5 rounded-lg text-xs font-semibold text-purple-400 hover:bg-purple-950/40 transition"
+                      className="flex w-full items-center justify-between border-t border-white/[0.06] px-4 py-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-300 hover:text-bone"
                     >
-                      <FolderOpen className="w-3.5 h-3.5" />
-                      <span>Manage All Profiles...</span>
+                      Manage library <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-3">
-            {feedback && (
-              <div
-                className={`flex items-center space-x-1.5 px-3 py-1 rounded-lg text-xs font-medium border animate-fade-in ${
-                  feedback.type === "success"
-                    ? "bg-emerald-950/80 border-emerald-700 text-emerald-300"
-                    : "bg-red-950/80 border-red-700 text-red-300"
-                }`}
-              >
-                {feedback.type === "success" ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                ) : (
-                  <AlertCircle className="w-3.5 h-3.5 text-red-400" />
                 )}
-                <span>{feedback.message}</span>
               </div>
-            )}
 
-            <button
-              onClick={() => setIsProfileModalOpen(true)}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition border border-slate-700"
-              title="Open Profiles Manager"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-purple-400" />
-              <span>Profiles</span>
-            </button>
-
-            <button
-              onClick={fetchAll}
-              disabled={loading || syncing}
-              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition border border-slate-700 disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading || syncing ? "animate-spin" : ""}`} />
-              <span>Refresh</span>
-            </button>
+              <button
+                onClick={fetchAll}
+                disabled={loading || syncing}
+                className="rounded-full border border-white/[0.08] p-2 text-ink-300 transition hover:border-white/30 hover:text-bone disabled:opacity-40"
+                title="Re-read keyboard state"
+              >
+                <RefreshCw className={cx("h-3.5 w-3.5", (loading || syncing) && "animate-spin")} />
+              </button>
+            </div>
           </div>
         </header>
 
-        {/* Studio Content Container */}
-        <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto w-full">
-          {/* Action & Pattern Toolbar */}
-          <BoardActionsBar
-            canUndo={historyIndex > 0}
-            canRedo={historyIndex < history.length - 1}
-            onUndo={handleUndo}
-            onRedo={handleRedo}
-            stagedCount={stagedCount}
-            onSaveToKeyboard={handleSaveToKeyboard}
-            onDiscardChanges={handleDiscardChanges}
-            onSolidFill={handleSolidFill}
-            onTwoColorSplit={handleTwoColorSplit}
-            onRainbowWave={handleRainbowWave}
-            onGravaStarFluid={handleGravaStarFluid}
-            onGamerHighlight={handleGamerHighlight}
-            onGlitchEffect={handleCyberGlitch}
-            onClearBoard={handleClearBoard}
-            isSyncing={syncing}
-            autoApply={autoApply}
-            onToggleAutoApply={() => setAutoApply((prev) => !prev)}
-            paintMode={paintMode}
-            onTogglePaintMode={() => setPaintMode((prev) => !prev)}
-            activePattern={activePattern}
-          />
+        {/* ============================ HERO / CANVAS ============================ */}
+        <section id="canvas" className="relative scroll-mt-16">
+          <Aurora />
+          <div className="relative mx-auto max-w-[1480px] px-6 pb-10 pt-10 md:px-10">
+            <div className="flex flex-wrap items-end justify-between gap-8">
+              <div>
+                <div className="intro-fade eyebrow mb-4 flex items-center gap-3">
+                  <span className="text-[color:var(--accent)]">(01)</span> Per-key lighting studio
+                  <span className="h-px w-10 bg-white/20" />
+                  {lightingState?.mode_name ?? "—"}
+                </div>
+                <h1 className="font-display text-[clamp(64px,11vw,168px)] font-medium leading-[0.82] tracking-tightest">
+                  <SplitReveal text="SWARM" delay={0.2} />
+                  <SplitReveal text="75" delay={0.45} className="ml-[0.12em] text-outline" />
+                </h1>
+              </div>
 
-          {/* Quick Key Selection Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1">
-                Select:
-              </span>
-              <button
-                onClick={() => handleQuickSelect("all")}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition"
-              >
-                All Keys
-              </button>
-              <button
-                onClick={() => handleQuickSelect("wasd")}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-purple-300 font-semibold border border-purple-800/60 transition"
-              >
-                WASD
-              </button>
-              <button
-                onClick={() => handleQuickSelect("arrows")}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-purple-300 font-semibold border border-purple-800/60 transition"
-              >
-                Arrows
-              </button>
-              <button
-                onClick={() => handleQuickSelect("numbers")}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition"
-              >
-                Numbers (1-0)
-              </button>
-              <button
-                onClick={() => handleQuickSelect("functions")}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition"
-              >
-                Functions (F1-F12)
-              </button>
-              <button
-                onClick={() => handleQuickSelect("modifiers")}
-                className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition"
-              >
-                Modifiers
-              </button>
+              <div className="intro-fade grid grid-cols-2 gap-x-10 gap-y-5 pb-3 sm:grid-cols-4">
+                {[
+                  { label: "Keys", value: keys.length || 82, pad: 2 },
+                  { label: "Selected", value: selectedKeys.size, pad: 2 },
+                  { label: "Staged", value: stagedCount, pad: 2 },
+                  { label: "Brightness", value: Math.round((targetBrightness / 4) * 100), suffix: "%" },
+                ].map((s) => (
+                  <div key={s.label}>
+                    <div className="eyebrow">{s.label}</div>
+                    <div className="mt-1 font-display text-4xl font-light tracking-tight">
+                      <NumberTicker value={s.value} pad={s.pad} />
+                      {s.suffix && <span className="text-xl text-ink-500">{s.suffix}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </div>
 
-            <div className="flex items-center space-x-2">
-              <button
-                onClick={handleInvertSelection}
-                className="px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-200 transition"
-              >
-                Invert
-              </button>
-              <button
-                onClick={handleClearSelection}
-                className="px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-slate-200 transition"
-              >
-                Clear ({selectedKeys.size})
-              </button>
+            {/* Keyboard stage */}
+            <div className="relative mt-6">
+              <SvgKeyboardSurface
+                keys={keys}
+                selectedKeys={selectedKeys}
+                displayColors={displayColors}
+                onSelectKey={handleSelectKey}
+                pulse={pulse}
+              />
             </div>
+
+            {/* Controls under the board */}
+            <div className="intro-fade mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-6">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="eyebrow mr-2">Select</span>
+                {QUICK_GROUPS.map((g) => (
+                  <button key={g.id} onClick={() => handleQuickSelect(g.id)} className="chip">
+                    {g.label}
+                  </button>
+                ))}
+                <span className="mx-1 h-4 w-px bg-white/10" />
+                <button onClick={handleInvertSelection} className="chip">
+                  Invert
+                </button>
+                <button onClick={handleClearSelection} className="chip">
+                  Clear · {selectedKeys.size}
+                </button>
+              </div>
+
+              <StudioToolbar
+                canUndo={historyIndex > 0}
+                canRedo={historyIndex < history.length - 1}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                stagedCount={stagedCount}
+                onSaveToKeyboard={handleSaveToKeyboard}
+                onDiscardChanges={handleDiscardChanges}
+                isSyncing={syncing}
+                autoApply={autoApply}
+                onToggleAutoApply={() => setAutoApply((prev) => !prev)}
+                paintMode={paintMode}
+                onTogglePaintMode={() => setPaintMode((prev) => !prev)}
+              />
+            </div>
+
+            <button
+              onClick={() => scrollTo("presets")}
+              className="intro-fade mx-auto mt-10 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-ink-500 transition-colors hover:text-bone"
+            >
+              <ArrowDown className="h-3 w-3 animate-bounce" /> Scroll for presets & colour
+            </button>
           </div>
+        </section>
 
-          {/* Interactive Photorealistic Vector Keyboard Surface */}
-          <section className="space-y-2">
-            <SvgKeyboardSurface
-              keys={keys}
-              selectedKeys={selectedKeys}
-              displayColors={displayColors}
-              onSelectKey={handleSelectKey}
-            />
-          </section>
+        {/* ============================ MARQUEE ============================ */}
+        <div className="border-y border-white/[0.06] py-4 font-display text-2xl font-light tracking-tight text-ink-400 md:text-3xl">
+          <Marquee
+            items={[
+              "82 addressable keys",
+              autoApply ? "Live hardware sync" : "Staged editing",
+              "SinoWealth SH68F90",
+              `Report 0x${(diagnostics?.report_id ?? 6).toString(16).padStart(2, "0").toUpperCase()}`,
+              "490-byte palette table",
+              "Undo · Redo · Ctrl+S",
+              activeProfile?.name ?? "Default profile",
+            ]}
+          />
+        </div>
 
-          {/* Color Picker & Brightness Controls */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="md:col-span-2">
+        {/* ============================ PRESETS ============================ */}
+        <section id="presets" className="mx-auto max-w-[1480px] scroll-mt-16 px-6 py-24 md:px-10">
+          <SectionLabel
+            index="02"
+            title="Presets"
+            meta="Generated per-key patterns"
+            right={<span className="eyebrow">Tinted by current colour</span>}
+          />
+          <div className="reveal-stagger mt-10">
+            <PresetGrid presets={presets} activePattern={activePattern} accent={accent} />
+          </div>
+        </section>
+
+        {/* ============================ COLOUR + HARDWARE ============================ */}
+        <section id="colour" className="mx-auto max-w-[1480px] scroll-mt-16 px-6 pb-24 md:px-10">
+          <SectionLabel index="03" title="Colour & hardware" meta="Applies to current selection" />
+          <div className="mt-10 grid grid-cols-1 gap-4 xl:grid-cols-[1fr_380px]">
+            <div className="reveal">
               <ColorPickerPanel
                 currentColor={currentColor}
                 onChangeColor={handleChangeColor}
@@ -960,62 +1090,108 @@ export default function App() {
               />
             </div>
 
-            {/* Brightness & Quick Save Card */}
-            <div className="p-5 rounded-2xl bg-[#0f1420] border border-slate-800 shadow-xl space-y-6 flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center space-x-2">
-                  <Sliders className="w-4 h-4 text-purple-400" />
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                    Hardware Controls
-                  </h4>
+            <div className="reveal">
+              <SpotlightCard className="flex h-full flex-col p-6 md:p-8">
+                <div className="eyebrow">LED brightness</div>
+                <div className="mt-3 font-display text-7xl font-light tracking-tightest">
+                  <NumberTicker value={Math.round((targetBrightness / 4) * 100)} />
+                  <span className="text-3xl text-ink-500">%</span>
                 </div>
 
-                {/* Brightness Level Slider (0-4) */}
-                <div className="space-y-2">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-400">LED Brightness</span>
-                    <span className="font-mono font-bold text-purple-300">
-                      {targetBrightness} / 4
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="4"
-                    step="1"
-                    value={targetBrightness}
-                    onChange={(e) => handleUpdateBrightness(parseInt(e.target.value, 10))}
-                    className="w-full accent-purple-500 cursor-pointer"
-                  />
-                  <div className="flex justify-between text-[10px] text-slate-500 font-mono">
-                    <span>OFF</span>
-                    <span>25%</span>
-                    <span>50%</span>
-                    <span>75%</span>
-                    <span>100%</span>
-                  </div>
+                <div className="mt-8 flex h-24 items-end gap-2">
+                  {[0, 1, 2, 3, 4].map((lvl) => {
+                    const on = lvl <= targetBrightness && targetBrightness > 0;
+                    return (
+                      <button
+                        key={lvl}
+                        onClick={() => handleUpdateBrightness(lvl)}
+                        title={lvl === 0 ? "Off" : `Level ${lvl}`}
+                        className="group flex flex-1 flex-col items-center gap-2"
+                      >
+                        <span
+                          className={cx(
+                            "w-full rounded-md transition-all duration-500 group-hover:opacity-100",
+                            on ? "bg-[color:var(--accent)]" : "bg-white/[0.07] group-hover:bg-white/20"
+                          )}
+                          style={{
+                            height: `${18 + lvl * 16}px`,
+                            boxShadow: on ? "0 0 24px -6px var(--accent)" : undefined,
+                          }}
+                        />
+                        <span
+                          className={cx(
+                            "font-mono text-[10px]",
+                            lvl === targetBrightness ? "text-bone" : "text-ink-500"
+                          )}
+                        >
+                          {lvl === 0 ? "OFF" : lvl}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
-              </div>
 
-              {/* Save As Profile Button */}
-              <div className="space-y-2 pt-4 border-t border-slate-800">
-                <button
-                  onClick={() => setIsProfileModalOpen(true)}
-                  className="w-full flex items-center justify-center space-x-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider bg-purple-600 hover:bg-purple-500 text-white transition shadow-lg shadow-purple-900/30"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Save Current as Profile</span>
-                </button>
-                <p className="text-[10px] text-slate-500 text-center">
-                  Save current per-key illumination and colors to hardware profiles
-                </p>
-              </div>
+                <div className="mt-auto space-y-3 border-t border-white/[0.07] pt-6">
+                  <Magnetic strength={0.15}>
+                    <button
+                      onClick={() => setIsProfileModalOpen(true)}
+                      className="group flex w-full items-center justify-between rounded-2xl border border-white/10 px-5 py-4 text-left transition-colors hover:border-[color:var(--accent)]"
+                    >
+                      <span>
+                        <span className="block font-display text-lg tracking-tight">Save as profile</span>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500">
+                          Snapshot current per-key map
+                        </span>
+                      </span>
+                      <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[color:var(--accent)] text-ink-950 transition-transform duration-500 group-hover:rotate-45">
+                        <ArrowUpRight className="h-4 w-4" />
+                      </span>
+                    </button>
+                  </Magnetic>
+                </div>
+              </SpotlightCard>
             </div>
           </div>
-        </div>
+        </section>
+
+        {/* ============================ FOOTER ============================ */}
+        <footer className="relative overflow-hidden border-t border-white/[0.06] px-6 pb-8 pt-16 md:px-10">
+          <div className="mx-auto max-w-[1480px]">
+            <div className="reveal select-none font-display text-[clamp(72px,17vw,280px)] font-semibold leading-[0.8] tracking-tightest text-outline">
+              KREO/CTRL
+            </div>
+            <div className="relative mt-14 flex flex-wrap justify-between gap-4 font-mono text-[10px] uppercase tracking-[0.18em] text-ink-500">
+              <span>Open-source controller for Kreo Swarm 75</span>
+              <span>Ctrl+Z undo · Ctrl+Y redo · Ctrl+S save</span>
+              <span>Built from reverse-engineered protocol</span>
+            </div>
+          </div>
+        </footer>
       </main>
 
-      {/* Profiles Modal */}
+      {/* ============================ TOAST ============================ */}
+      {feedback && (
+        <div className="pointer-events-none fixed bottom-6 right-6 z-[70]">
+          <div
+            key={feedback.message}
+            className="toast relative flex max-w-sm items-start gap-3 overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-900/95 px-4 py-3.5 shadow-2xl backdrop-blur-xl"
+          >
+            {feedback.type === "success" ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--accent)]" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            )}
+            <span className="text-[13px] leading-snug text-bone">{feedback.message}</span>
+            <span
+              className={cx(
+                "toast-life absolute bottom-0 left-0 h-px w-full origin-left",
+                feedback.type === "success" ? "bg-[color:var(--accent)]" : "bg-red-400"
+              )}
+            />
+          </div>
+        </div>
+      )}
+
       <ProfileModal
         isOpen={isProfileModalOpen}
         onClose={() => setIsProfileModalOpen(false)}
@@ -1030,80 +1206,55 @@ export default function App() {
         isSyncing={syncing}
       />
 
-      {/* Hardware Diagnostics Modal */}
+      {/* ============================ DIAGNOSTICS ============================ */}
       {isDiagOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-[#0f1420] border border-slate-800 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5 animate-fade-in">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div className="flex items-center space-x-2">
-                <Cpu className="w-5 h-5 text-purple-400" />
-                <h3 className="text-sm font-bold uppercase tracking-wider text-white">
-                  Hardware Diagnostics
-                </h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={() => setIsDiagOpen(false)} />
+          <div className="relative w-full max-w-lg overflow-hidden rounded-[22px] border border-white/[0.08] bg-ink-900">
+            <div className="flex items-start justify-between px-7 pb-5 pt-7">
+              <div>
+                <div className="eyebrow flex items-center gap-2">
+                  <Cpu className="h-3 w-3 text-[color:var(--accent)]" /> Hardware
+                </div>
+                <h3 className="mt-2 font-display text-4xl font-medium tracking-tightest">Diagnostics</h3>
               </div>
               <button
                 onClick={() => setIsDiagOpen(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition"
+                className="rounded-full border border-white/10 p-2.5 text-ink-300 transition hover:rotate-90 hover:text-bone"
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" />
               </button>
             </div>
-
-            <div className="space-y-3 text-xs">
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Target MCU:</span>
-                <span className="font-mono text-purple-300 font-semibold">SinoWealth SH68F90 (G5KB)</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Connection:</span>
-                <span className="font-mono text-emerald-400 font-semibold">
-                  {diagnostics?.connection_type === "wireless" ? "2.4 GHz RF Dongle (3554:FA09)" : diagnostics?.connected ? "Wired USB (258A:010C)" : "Not Connected"}
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Transport Report ID:</span>
-                <span className="font-mono text-slate-200">
-                  {diagnostics?.report_id ? `0x${diagnostics.report_id.toString(16).padStart(2, "0").toUpperCase()}` : "0x06"}
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Firmware Definition (nFw):</span>
-                <span className="font-mono text-slate-200">24 (0x18)</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Physical Keys / Matrix Slots:</span>
-                <span className="font-mono text-slate-200">
-                  {diagnostics?.physical_keys ?? 82} physical / {diagnostics?.matrix_slots ?? 126} slots
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Planar Frame Buffer:</span>
-                <span className="font-mono text-slate-200">
-                  {diagnostics?.planar_frame_bytes ?? 378} bytes (3 × 126 B)
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-slate-800/60">
-                <span className="text-slate-400">Color Palette Table:</span>
-                <span className="font-mono text-slate-200">
-                  {diagnostics?.light_table_bytes ?? 490} bytes (483 B + 7 B PSD)
-                </span>
-              </div>
-              <div className="flex justify-between py-1">
-                <span className="text-slate-400">Keymap Layer Size:</span>
-                <span className="font-mono text-slate-200">
-                  {diagnostics?.keymap_layer_bytes ?? 504} bytes (126 × 4 B)
-                </span>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                onClick={() => setIsDiagOpen(false)}
-                className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-semibold text-xs transition"
-              >
-                Close
-              </button>
-            </div>
+            <dl className="border-t border-white/[0.07]">
+              {[
+                ["Target MCU", "SinoWealth SH68F90 (G5KB)"],
+                [
+                  "Connection",
+                  diagnostics?.connection_type === "wireless"
+                    ? "2.4 GHz RF dongle · 3554:FA09"
+                    : diagnostics?.connected
+                    ? "Wired USB · 258A:010C"
+                    : "Not connected",
+                ],
+                [
+                  "Report ID",
+                  `0x${(diagnostics?.report_id ?? 6).toString(16).padStart(2, "0").toUpperCase()}`,
+                ],
+                ["Firmware def (nFw)", "24 (0x18)"],
+                ["Keys / matrix", `${diagnostics?.physical_keys ?? 82} / ${diagnostics?.matrix_slots ?? 126} slots`],
+                ["Planar frame", `${diagnostics?.planar_frame_bytes ?? 378} B (3 × 126)`],
+                ["Palette table", `${diagnostics?.light_table_bytes ?? 490} B (483 + 7 PSD)`],
+                ["Keymap layer", `${diagnostics?.keymap_layer_bytes ?? 504} B (126 × 4)`],
+              ].map(([k, v]) => (
+                <div
+                  key={k}
+                  className="flex items-center justify-between border-b border-white/[0.05] px-7 py-3 transition-colors hover:bg-white/[0.02]"
+                >
+                  <dt className="font-mono text-[10.5px] uppercase tracking-[0.14em] text-ink-400">{k}</dt>
+                  <dd className="font-mono text-[12px] text-bone">{v}</dd>
+                </div>
+              ))}
+            </dl>
           </div>
         </div>
       )}

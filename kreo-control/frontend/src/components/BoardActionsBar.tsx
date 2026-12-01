@@ -1,20 +1,10 @@
-import {
-  Undo2,
-  Redo2,
-  Save,
-  RotateCcw,
-  Sparkles,
-  Palette,
-  Crosshair,
-  SlidersHorizontal,
-  Flame,
-  Check,
-  Zap,
-  Paintbrush,
-  MousePointer,
-} from "lucide-react";
+import { Undo2, Redo2, Save, RotateCcw, Check, Zap, Paintbrush, MousePointer2 } from "lucide-react";
+import { Magnetic, ShimmerButton, SpotlightCard, cx } from "./ui/primitives";
 
-interface BoardActionsBarProps {
+/* ================================================================== */
+/* Studio toolbar — tool mode, live sync, history, commit             */
+/* ================================================================== */
+interface StudioToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -22,22 +12,14 @@ interface BoardActionsBarProps {
   stagedCount: number;
   onSaveToKeyboard: () => void;
   onDiscardChanges: () => void;
-  onSolidFill: () => void;
-  onTwoColorSplit: () => void;
-  onRainbowWave: () => void;
-  onGravaStarFluid: () => void;
-  onGamerHighlight: () => void;
-  onGlitchEffect: () => void;
-  onClearBoard: () => void;
   isSyncing: boolean;
   autoApply: boolean;
   onToggleAutoApply: () => void;
   paintMode: boolean;
   onTogglePaintMode: () => void;
-  activePattern: string | null;
 }
 
-export function BoardActionsBar({
+export function StudioToolbar({
   canUndo,
   canRedo,
   onUndo,
@@ -45,220 +27,170 @@ export function BoardActionsBar({
   stagedCount,
   onSaveToKeyboard,
   onDiscardChanges,
-  onSolidFill,
-  onTwoColorSplit,
-  onRainbowWave,
-  onGravaStarFluid,
-  onGamerHighlight,
-  onGlitchEffect,
-  onClearBoard,
   isSyncing,
   autoApply,
   onToggleAutoApply,
   paintMode,
   onTogglePaintMode,
-  activePattern,
-}: BoardActionsBarProps) {
+}: StudioToolbarProps) {
   return (
-    <div className="p-3.5 rounded-2xl bg-[#0d131f] border border-slate-800 shadow-md space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Quick Lighting Pattern Generators */}
-        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mr-1 flex items-center gap-1">
-            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-            <span>Patterns:</span>
-          </span>
-
-          <button
-            onClick={onSolidFill}
-            className={`px-2.5 py-1 rounded-lg border transition flex items-center space-x-1 ${
-              activePattern === "solid"
-                ? "bg-purple-900/70 border-purple-400 text-purple-200 shadow-sm"
-                : "bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700"
-            }`}
-            title="Fill all 82 keys with current color"
-          >
-            <Palette className="w-3 h-3 text-purple-400" />
-            <span>Solid Fill</span>
-          </button>
-
-          <button
-            onClick={onTwoColorSplit}
-            className={`px-2.5 py-1 rounded-lg border transition flex items-center space-x-1 ${
-              activePattern === "split"
-                ? "bg-indigo-900/70 border-indigo-400 text-indigo-200 shadow-sm"
-                : "bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700"
-            }`}
-            title="Split alpha keys and modifier keys into two distinct colors"
-          >
-            <SlidersHorizontal className="w-3 h-3 text-indigo-400" />
-            <span>Alphas / Modifiers</span>
-          </button>
-
-          <button
-            onClick={onRainbowWave}
-            className={`px-2.5 py-1 rounded-lg border transition flex items-center space-x-1 ${
-              activePattern === "rainbow"
-                ? "bg-amber-900/70 border-amber-400 text-amber-200 shadow-sm"
-                : "bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700"
-            }`}
-            title="Apply horizontal rainbow gradient spectrum across columns"
-          >
-            <Flame className="w-3 h-3 text-amber-400" />
-            <span>Rainbow Wave</span>
-          </button>
-
-          <button
-            onClick={onGravaStarFluid}
-            className={`px-2.5 py-1 rounded-lg font-semibold border transition flex items-center space-x-1 shadow-sm ${
-              activePattern === "fluid"
-                ? "bg-cyan-900/80 border-cyan-400 text-cyan-100 ring-1 ring-cyan-400"
-                : "bg-gradient-to-r from-purple-900/60 to-indigo-900/60 hover:from-purple-800 hover:to-indigo-800 text-purple-200 border-purple-500/40"
-            }`}
-            title="Apply GravaStar Mercury-style multi-harmonic liquid plasma across keyboard"
-          >
-            <Sparkles className="w-3 h-3 text-cyan-300" />
-            <span>GravaStar Fluid</span>
-          </button>
-
-          <button
-            onClick={onGamerHighlight}
-            className={`px-2.5 py-1 rounded-lg font-semibold border transition flex items-center space-x-1 ${
-              activePattern === "gamer"
-                ? "bg-emerald-900/80 border-emerald-400 text-emerald-100 ring-1 ring-emerald-400"
-                : "bg-slate-800/90 hover:bg-slate-700 text-emerald-300 border-emerald-800/50"
-            }`}
-            title="Highlight WASD, Arrows, and Space in your selected color"
-          >
-            <Crosshair className="w-3 h-3 text-emerald-400" />
-            <span>FPS Gamer</span>
-          </button>
-
-          <button
-            onClick={onGlitchEffect}
-            className={`px-2.5 py-1 rounded-lg font-semibold border transition flex items-center space-x-1 shadow-sm ${
-              activePattern === "glitch"
-                ? "bg-rose-900/80 border-rose-400 text-rose-100 ring-1 ring-rose-400 animate-pulse"
-                : "bg-red-950/70 hover:bg-red-900/80 text-rose-300 border-rose-600/40"
-            }`}
-            title="Generate Cyberpunk Glitch clusters in your selected color"
-          >
-            <Zap className="w-3 h-3 text-rose-400" />
-            <span>Cyber Glitch</span>
-          </button>
-
-          <button
-            onClick={onClearBoard}
-            className="px-2.5 py-1 rounded-lg bg-slate-800/60 hover:bg-slate-700 text-slate-400 hover:text-slate-200 transition"
-            title="Turn off all key LEDs"
-          >
-            <span>Blackout</span>
-          </button>
-        </div>
-
-        {/* Right: Mode Toggles, History & Hardware Save Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Tool Mode: Paint on Click vs Select Keys */}
-          <button
-            onClick={onTogglePaintMode}
-            className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
-              paintMode
-                ? "bg-purple-950/80 border-purple-500 text-purple-300 shadow-sm"
-                : "bg-slate-900/80 border-slate-700 text-slate-400 hover:text-slate-200"
-            }`}
-            title={paintMode ? "Paint Mode ON: Click any key to paint it immediately" : "Select Mode: Click keys to multi-select"}
-          >
-            {paintMode ? (
-              <>
-                <Paintbrush className="w-3.5 h-3.5 text-purple-400" />
-                <span>Paint Mode</span>
-              </>
-            ) : (
-              <>
-                <MousePointer className="w-3.5 h-3.5 text-slate-400" />
-                <span>Select Mode</span>
-              </>
-            )}
-          </button>
-
-          {/* Live Hardware Sync Toggle */}
-          <button
-            onClick={onToggleAutoApply}
-            className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition ${
-              autoApply
-                ? "bg-emerald-950/70 border-emerald-500/60 text-emerald-300 shadow-sm shadow-emerald-950/50"
-                : "bg-slate-900/80 border-slate-700 text-slate-400 hover:text-slate-200"
-            }`}
-            title={
-              autoApply
-                ? "Live Hardware Sync ON: Changes reflect on physical keyboard immediately"
-                : "Live Hardware Sync OFF: Changes are staged locally until you click Save"
-            }
-          >
-            <Zap className={`w-3.5 h-3.5 ${autoApply ? "text-emerald-400" : "text-slate-500"}`} />
-            <span>{autoApply ? "Live Sync ON" : "Live Sync OFF"}</span>
-          </button>
-
-          {/* Undo / Redo */}
-          <div className="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5">
-            <button
-              onClick={onUndo}
-              disabled={!canUndo}
-              className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 disabled:opacity-30 disabled:hover:bg-transparent transition"
-              title="Undo (Ctrl+Z)"
-            >
-              <Undo2 className="w-4 h-4" />
-            </button>
-            <div className="w-[1px] h-4 bg-slate-800" />
-            <button
-              onClick={onRedo}
-              disabled={!canRedo}
-              className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 disabled:opacity-30 disabled:hover:bg-transparent transition"
-              title="Redo (Ctrl+Y)"
-            >
-              <Redo2 className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Staged State Notice & Save Buttons */}
-          {stagedCount > 0 && (
-            <button
-              onClick={onDiscardChanges}
-              disabled={isSyncing}
-              className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200 bg-slate-800/80 hover:bg-slate-700 border border-slate-700 transition flex items-center space-x-1"
-              title="Discard staged edits"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Discard ({stagedCount})</span>
-            </button>
+    <div className="flex flex-wrap items-center gap-2">
+      {/* Segmented tool switch */}
+      <div className="relative flex rounded-full border border-white/[0.08] bg-white/[0.02] p-1">
+        <span
+          className="absolute inset-y-1 w-[calc(50%-4px)] rounded-full bg-white/[0.08] transition-transform duration-500 ease-[cubic-bezier(.7,0,.2,1)]"
+          style={{ transform: `translateX(${paintMode ? "100%" : "0%"})` }}
+        />
+        <button
+          onClick={() => paintMode && onTogglePaintMode()}
+          className={cx(
+            "relative z-10 flex w-24 items-center justify-center gap-1.5 rounded-full py-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] transition-colors",
+            !paintMode ? "text-bone" : "text-ink-400 hover:text-ink-300"
           )}
-
-          <button
-            onClick={onSaveToKeyboard}
-            disabled={isSyncing}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wider transition flex items-center space-x-1.5 shadow-md ${
-              stagedCount > 0
-                ? "bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-purple-900/40 animate-pulse"
-                : "bg-slate-800/90 hover:bg-slate-700 text-emerald-400 border border-emerald-700/50"
-            }`}
-            title="Commit per-key lighting to physical keyboard memory"
-          >
-            {isSyncing ? (
-              <span>Saving...</span>
-            ) : stagedCount > 0 ? (
-              <>
-                <Save className="w-3.5 h-3.5" />
-                <span>Save ({stagedCount}) to Keyboard</span>
-              </>
-            ) : (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Keyboard In Sync</span>
-              </>
-            )}
-          </button>
-        </div>
+          title="Select mode: click keys to select"
+        >
+          <MousePointer2 className="h-3 w-3" /> Select
+        </button>
+        <button
+          onClick={() => !paintMode && onTogglePaintMode()}
+          className={cx(
+            "relative z-10 flex w-24 items-center justify-center gap-1.5 rounded-full py-1.5 font-mono text-[10.5px] uppercase tracking-[0.14em] transition-colors",
+            paintMode ? "text-bone" : "text-ink-400 hover:text-ink-300"
+          )}
+          title="Paint mode: clicking a key paints it immediately"
+        >
+          <Paintbrush className="h-3 w-3" /> Paint
+        </button>
       </div>
+
+      {/* Live sync switch */}
+      <button
+        onClick={onToggleAutoApply}
+        className={cx("chip", autoApply && "chip-active")}
+        title={
+          autoApply
+            ? "Live sync ON: changes are written to the keyboard immediately"
+            : "Live sync OFF: changes are staged until you save"
+        }
+      >
+        <span className="relative flex h-2 w-2">
+          {autoApply && (
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[color:var(--accent)] opacity-60" />
+          )}
+          <span
+            className={cx(
+              "relative inline-flex h-2 w-2 rounded-full",
+              autoApply ? "bg-[color:var(--accent)]" : "bg-ink-500"
+            )}
+          />
+        </span>
+        Live sync {autoApply ? "on" : "off"}
+      </button>
+
+      {/* History */}
+      <div className="flex items-center rounded-full border border-white/[0.08] bg-white/[0.02] p-0.5">
+        <button
+          onClick={onUndo}
+          disabled={!canUndo}
+          className="rounded-full p-2 text-ink-300 transition hover:bg-white/[0.06] hover:text-bone disabled:opacity-25 disabled:hover:bg-transparent"
+          title="Undo (Ctrl+Z)"
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          onClick={onRedo}
+          disabled={!canRedo}
+          className="rounded-full p-2 text-ink-300 transition hover:bg-white/[0.06] hover:text-bone disabled:opacity-25 disabled:hover:bg-transparent"
+          title="Redo (Ctrl+Y)"
+        >
+          <Redo2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {stagedCount > 0 && (
+        <button onClick={onDiscardChanges} disabled={isSyncing} className="btn-ghost" title="Discard staged edits">
+          <RotateCcw className="h-3 w-3" /> Discard {stagedCount}
+        </button>
+      )}
+
+      <Magnetic strength={0.25}>
+        <ShimmerButton
+          onClick={onSaveToKeyboard}
+          disabled={isSyncing || stagedCount === 0}
+          active={stagedCount > 0}
+          title="Write staged per-key lighting to keyboard (Ctrl+S)"
+        >
+          {isSyncing ? (
+            <>Writing…</>
+          ) : stagedCount > 0 ? (
+            <>
+              <Save className="h-3.5 w-3.5" /> Save {stagedCount} to board
+            </>
+          ) : (
+            <>
+              <Check className="h-3.5 w-3.5" /> In sync
+            </>
+          )}
+        </ShimmerButton>
+      </Magnetic>
+    </div>
+  );
+}
+
+/* ================================================================== */
+/* Preset grid — lighting pattern generators as spotlight cards       */
+/* ================================================================== */
+export interface PresetDef {
+  id: string;
+  name: string;
+  blurb: string;
+  preview: (accent: string) => string;
+  onApply: () => void;
+}
+
+export function PresetGrid({
+  presets,
+  activePattern,
+  accent,
+}: {
+  presets: PresetDef[];
+  activePattern: string | null;
+  accent: string;
+}) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {presets.map((p, i) => {
+        const active = activePattern === p.id;
+        return (
+          <button key={p.id} onClick={p.onApply} className="preset-card group text-left">
+            <SpotlightCard
+              className={cx(
+                "h-full p-5 transition-[border-color,transform] duration-500 group-hover:-translate-y-1",
+                active && "!border-[color:var(--accent)]"
+              )}
+            >
+              <div className="flex items-start justify-between">
+                <span className="font-mono text-[10px] text-ink-400">{String(i + 1).padStart(2, "0")}</span>
+                {active ? (
+                  <span className="flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.18em] text-[color:var(--accent)]">
+                    <Zap className="h-3 w-3" /> Active
+                  </span>
+                ) : (
+                  <span className="font-mono text-[9.5px] uppercase tracking-[0.18em] text-ink-500 opacity-0 transition-opacity group-hover:opacity-100">
+                    Apply →
+                  </span>
+                )}
+              </div>
+              <div
+                className="mt-6 h-14 w-full rounded-xl transition-transform duration-700 ease-out group-hover:scale-[1.03]"
+                style={{ background: p.preview(accent), boxShadow: active ? `0 0 40px -10px ${accent}` : undefined }}
+              />
+              <div className="mt-5 font-display text-lg font-medium tracking-tight text-bone">{p.name}</div>
+              <div className="mt-1 text-[12.5px] leading-snug text-ink-400">{p.blurb}</div>
+            </SpotlightCard>
+          </button>
+        );
+      })}
     </div>
   );
 }

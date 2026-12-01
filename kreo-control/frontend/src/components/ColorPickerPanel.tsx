@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pipette, Sparkles, Paintbrush, Palette } from "lucide-react";
+import { Pipette, ArrowUpRight } from "lucide-react";
+import { Magnetic, ShimmerButton, SpotlightCard, cx } from "./ui/primitives";
 
 interface ColorPickerPanelProps {
   currentColor: string;
@@ -11,16 +12,16 @@ interface ColorPickerPanelProps {
 }
 
 const DEFAULT_SWATCHES = [
-  "#FF0033", // Neon Red
-  "#FF5500", // Vibrant Orange
-  "#FFCC00", // Amber Yellow
-  "#00FF66", // Cyber Green
-  "#00E5FF", // Aqua Cyan
-  "#0066FF", // Electric Blue
-  "#7B2CBF", // Deep Violet
-  "#FF00AA", // Hot Pink
-  "#FFFFFF", // Pure White
-  "#000000", // LED Off
+  "#FF0033",
+  "#FF5500",
+  "#FFCC00",
+  "#00FF66",
+  "#00E5FF",
+  "#0066FF",
+  "#7B2CBF",
+  "#FF00AA",
+  "#FFFFFF",
+  "#000000",
 ];
 
 const THEME_PALETTES: { name: string; colors: string[] }[] = [
@@ -30,6 +31,8 @@ const THEME_PALETTES: { name: string; colors: string[] }[] = [
   { name: "Toxic Matrix", colors: ["#00FF66", "#39FF14", "#0D5C22", "#003B14"] },
 ];
 
+const isValidHex = (c: string) => /^#[0-9A-Fa-f]{6}$/.test(c);
+
 export function ColorPickerPanel({
   currentColor,
   onChangeColor,
@@ -38,12 +41,8 @@ export function ColorPickerPanel({
   selectedCount,
   autoApply = true,
 }: ColorPickerPanelProps) {
-  const [recentColors, setRecentColors] = useState<string[]>([
-    "#00E5FF",
-    "#FF00AA",
-    "#00FF66",
-    "#FFCC00",
-  ]);
+  const [recentColors, setRecentColors] = useState<string[]>(["#00E5FF", "#FF00AA", "#00FF66", "#FFCC00"]);
+  const [hexDraft, setHexDraft] = useState<string | null>(null);
 
   const handleSelectColor = (color: string) => {
     onChangeColor(color);
@@ -52,156 +51,128 @@ export function ColorPickerPanel({
     }
   };
 
-  return (
-    <div className="p-5 rounded-2xl bg-[#0f1420] border border-slate-800 shadow-xl space-y-5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <Paintbrush className="w-4 h-4 text-purple-400" />
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-200">
-            RGB Color Palette
-          </h4>
-        </div>
-        <span className="text-xs text-slate-400 font-mono uppercase font-semibold">
-          {currentColor}
-        </span>
-      </div>
+  const safeColor = isValidHex(currentColor) ? currentColor : "#FF0000";
 
-      {/* Main Color Preview & Direct Hex Input */}
-      <div className="flex items-center gap-3">
-        {/* Interactive Color Box */}
-        <div className="relative group">
-          <div
-            className="w-14 h-14 rounded-xl border border-slate-700 shadow-md cursor-pointer flex items-center justify-center transition transform group-hover:scale-105"
-            style={{
-              backgroundColor: currentColor,
-              boxShadow: `0 0 16px ${currentColor}66`,
-            }}
+  return (
+    <SpotlightCard className="h-full p-6 md:p-8">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,240px)_1fr]">
+        {/* Big live swatch */}
+        <div className="space-y-4">
+          <label
+            className="group relative block aspect-square w-full overflow-hidden rounded-[18px] border border-white/10"
+            style={{ background: safeColor, boxShadow: `0 30px 80px -30px ${safeColor}` }}
+            data-cursor
           >
             <input
               type="color"
-              value={currentColor.startsWith("#") ? currentColor : "#FF0000"}
-              onChange={(e) => handleSelectColor(e.target.value)}
-              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-              title="Click to open color gradient picker"
+              value={safeColor}
+              onChange={(e) => handleSelectColor(e.target.value.toUpperCase())}
+              className="absolute inset-0 h-full w-full opacity-0"
+              title="Open colour picker"
             />
-            <Pipette className="w-5 h-5 text-white/80 drop-shadow pointer-events-none group-hover:text-white" />
-          </div>
-        </div>
-
-        {/* Hex Input and Sliders */}
-        <div className="flex-1 space-y-1.5">
-          <label className="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
-            Hex Code
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-white/10" />
+            <div className="pointer-events-none absolute bottom-3 left-3 right-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em] text-white/80">
+              <span>Pick</span>
+              <Pipette className="h-3.5 w-3.5 transition-transform duration-500 group-hover:rotate-[-25deg]" />
+            </div>
           </label>
-          <div className="flex items-center rounded-lg bg-slate-900 border border-slate-700/80 px-2.5 py-1.5 focus-within:border-purple-500">
-            <span className="text-slate-500 font-mono text-sm mr-1">#</span>
+
+          <div className="flex items-baseline gap-1 border-b border-white/10 pb-2 focus-within:border-[color:var(--accent)]">
+            <span className="font-mono text-2xl text-ink-500">#</span>
             <input
               type="text"
-              value={currentColor.replace("#", "")}
+              value={hexDraft ?? currentColor.replace("#", "")}
               onChange={(e) => {
-                const val = e.target.value.trim();
-                if (/^[0-9A-Fa-f]{0,6}$/.test(val)) {
-                  handleSelectColor(`#${val}`);
-                }
+                const val = e.target.value.trim().replace("#", "");
+                if (!/^[0-9A-Fa-f]{0,6}$/.test(val)) return;
+                setHexDraft(val);
+                if (val.length === 6) handleSelectColor(`#${val.toUpperCase()}`);
               }}
-              className="bg-transparent text-sm font-mono text-white focus:outline-none uppercase w-full"
+              onBlur={() => setHexDraft(null)}
+              className="w-full bg-transparent font-mono text-2xl uppercase tracking-wider text-bone focus:outline-none"
               maxLength={6}
+              spellCheck={false}
             />
           </div>
         </div>
-      </div>
 
-      {/* Preset Swatches (NGENUITY & Wootility Style) */}
-      <div className="space-y-2">
-        <label className="text-[11px] font-semibold tracking-wider uppercase text-slate-400 block">
-          Preset Swatches
-        </label>
-        <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
-          {DEFAULT_SWATCHES.map((color) => {
-            const isCurrent = currentColor.toLowerCase() === color.toLowerCase();
-            return (
-              <button
-                key={color}
-                onClick={() => handleSelectColor(color)}
-                style={{ backgroundColor: color }}
-                className={`
-                  h-7 rounded-lg transition-transform hover:scale-110 relative border
-                  ${isCurrent ? "border-white ring-2 ring-purple-400 scale-105" : "border-slate-700/80"}
-                `}
-                title={color}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Designer Palettes */}
-      <div className="space-y-2">
-        <label className="text-[11px] font-semibold tracking-wider uppercase text-slate-400 flex items-center space-x-1.5">
-          <Palette className="w-3 h-3 text-purple-400" />
-          <span>Designer Palettes</span>
-        </label>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {THEME_PALETTES.map((theme) => (
-            <div
-              key={theme.name}
-              className="p-2 rounded-xl bg-slate-900/80 border border-slate-800 space-y-1.5"
-            >
-              <div className="text-[10px] font-medium text-slate-400 truncate">{theme.name}</div>
-              <div className="flex gap-1">
-                {theme.colors.map((c) => (
+        <div className="flex flex-col gap-7">
+          <div>
+            <div className="eyebrow mb-3">Swatches</div>
+            <div className="flex flex-wrap gap-2.5">
+              {DEFAULT_SWATCHES.map((color) => {
+                const isCurrent = currentColor.toLowerCase() === color.toLowerCase();
+                return (
                   <button
-                    key={c}
-                    onClick={() => handleSelectColor(c)}
-                    style={{ backgroundColor: c }}
-                    className="flex-1 h-5 rounded hover:scale-110 transition border border-black/40"
-                    title={`${theme.name}: ${c}`}
+                    key={color}
+                    onClick={() => handleSelectColor(color)}
+                    title={color === "#000000" ? "LED off" : color}
+                    className={cx(
+                      "h-9 w-9 rounded-full border transition-transform duration-300 hover:scale-110",
+                      isCurrent ? "scale-110 border-white ring-2 ring-white/30 ring-offset-2 ring-offset-ink-900" : "border-white/10"
+                    )}
+                    style={{
+                      background: color,
+                      boxShadow: isCurrent && color !== "#000000" ? `0 0 22px ${color}` : undefined,
+                    }}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="eyebrow mb-3">Palettes</div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              {THEME_PALETTES.map((theme) => (
+                <div key={theme.name} className="rounded-xl border border-white/[0.06] p-2.5">
+                  <div className="flex h-7 overflow-hidden rounded-md">
+                    {theme.colors.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => handleSelectColor(c)}
+                        style={{ background: c }}
+                        className="flex-1 transition-[flex] duration-500 hover:flex-[2.2]"
+                        title={`${theme.name}: ${c}`}
+                      />
+                    ))}
+                  </div>
+                  <div className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-400">{theme.name}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {recentColors.length > 0 && (
+            <div>
+              <div className="eyebrow mb-3">Recent</div>
+              <div className="flex flex-wrap gap-2">
+                {recentColors.map((color, idx) => (
+                  <button
+                    key={`${color}-${idx}`}
+                    onClick={() => handleSelectColor(color)}
+                    style={{ background: color }}
+                    className="h-6 w-6 rounded-md border border-white/10 transition-transform hover:scale-110"
+                    title={color}
                   />
                 ))}
               </div>
             </div>
-          ))}
-        </div>
-      </div>
+          )}
 
-      {/* Recently Used Swatches */}
-      {recentColors.length > 0 && (
-        <div className="space-y-2">
-          <label className="text-[11px] font-semibold tracking-wider uppercase text-slate-400 block">
-            Recently Used
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {recentColors.map((color, idx) => (
-              <button
-                key={`${color}-${idx}`}
-                onClick={() => handleSelectColor(color)}
-                style={{ backgroundColor: color }}
-                className="w-6 h-6 rounded-md border border-slate-700/80 hover:scale-110 transition shadow-sm"
-                title={color}
-              />
-            ))}
+          <div className="mt-auto flex flex-wrap gap-3 pt-2">
+            <Magnetic strength={0.2}>
+              <ShimmerButton onClick={onApplyToSelection} disabled={selectedCount === 0}>
+                {autoApply ? "Apply" : "Stage"} to {selectedCount} key{selectedCount === 1 ? "" : "s"}
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </ShimmerButton>
+            </Magnetic>
+            <button onClick={onApplyToAll} className="btn-ghost">
+              Fill entire board
+            </button>
           </div>
         </div>
-      )}
-
-      {/* Action Buttons */}
-      <div className="pt-2 flex flex-col sm:flex-row gap-2">
-        <button
-          onClick={onApplyToSelection}
-          disabled={selectedCount === 0}
-          className="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold uppercase tracking-wider bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-900/30 transition disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center space-x-1.5"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>{autoApply ? `Apply to Selected (${selectedCount})` : `Stage on Selected (${selectedCount})`}</span>
-        </button>
-
-        <button
-          onClick={onApplyToAll}
-          className="py-2.5 px-4 rounded-xl text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 transition flex items-center justify-center space-x-1"
-        >
-          <span>Fill All Keys</span>
-        </button>
       </div>
-    </div>
+    </SpotlightCard>
   );
 }
