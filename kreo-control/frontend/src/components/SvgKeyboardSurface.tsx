@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { KeyLedInfo } from "../types";
@@ -11,9 +11,68 @@ interface SvgKeyboardSurfaceProps {
   onSelectKey: (uiKey: string, multiSelect: boolean) => void;
   /** Increment to play a left→right light sweep across the board. */
   pulse?: number;
+  /** Skip the glow layer (for surfaces that repaint every frame). */
+  lite?: boolean;
 }
 
 const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const PATH_ENTRIES = Object.entries(SWARM75_SVG_PATHS);
+
+/**
+ * Key paths. Hover is pure CSS (`.kb-key:hover`), so moving the mouse never
+ * re-renders these; they only re-render when colours or selection change.
+ */
+const KeyPaths = memo(function KeyPaths({
+  keyBySvgId,
+  colors,
+  selectedKeys,
+  decor = false,
+}: {
+  keyBySvgId: Map<string, KeyLedInfo>;
+  colors: Record<string, string>;
+  selectedKeys: Set<string>;
+  /** Glow copy: no ids, no interaction. */
+  decor?: boolean;
+}) {
+  return (
+    <>
+      {PATH_ENTRIES.map(([svgId, pathD]) => {
+        const keyInfo = keyBySvgId.get(svgId);
+        const uiKey = keyInfo?.ui_key?.toLowerCase() || svgId.replace("key_", "").toLowerCase();
+        const isSelected = selectedKeys.has(uiKey);
+        const color = colors[uiKey] || keyInfo?.color || "#1f1f26";
+        if (decor) return <path key={svgId} d={pathD} fill={color} className="kb-glow-key" />;
+        return (
+          <path
+            key={svgId}
+            id={svgId}
+            d={pathD}
+            data-key={uiKey}
+            fill={color}
+            stroke={isSelected ? "#FFFFFF" : color}
+            className={isSelected ? "kb-key kb-key-selected" : "kb-key"}
+          />
+        );
+      })}
+    </>
+  );
+});
+
+/** Hover readout. Owns its own state so hovering re-renders only this line. */
+function useHoverReadout(keyBySvgId: Map<string, KeyLedInfo>, colors: Record<string, string>) {
+  const [hovered, setHovered] = useState<KeyLedInfo | null>(null);
+  const onOver = useCallback(
+    (e: React.PointerEvent) => {
+      const id = (e.target as Element).id;
+      const next = id ? keyBySvgId.get(id) ?? null : null;
+      setHovered((prev) => (prev === next ? prev : next));
+    },
+    [keyBySvgId]
+  );
+  const onLeave = useCallback(() => setHovered(null), []);
+  const color = hovered ? colors[hovered.ui_key.toLowerCase()] || hovered.color : null;
+  return { hovered, color, onOver, onLeave };
+}
 
 export function SvgKeyboardSurface({
   keys,
@@ -21,8 +80,8 @@ export function SvgKeyboardSurface({
   displayColors,
   onSelectKey,
   pulse = 0,
+  lite = false,
 }: SvgKeyboardSurfaceProps) {
-  const [hoveredKey, setHoveredKey] = useState<KeyLedInfo | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const sweepRef = useRef<HTMLDivElement>(null);
 
@@ -31,6 +90,17 @@ export function SvgKeyboardSurface({
     for (const k of keys) m.set(k.svg_id, k);
     return m;
   }, [keys]);
+
+  const { hovered, color: hoveredColor, onOver, onLeave } = useHoverReadout(keyBySvgId, displayColors);
+
+  // One delegated click handler instead of 82.
+  const onClick = useCallback(
+    (e: React.MouseEvent) => {
+      const uiKey = (e.target as Element).getAttribute("data-key");
+      if (uiKey) onSelectKey(uiKey, e.shiftKey || e.ctrlKey || e.metaKey);
+    },
+    [onSelectKey]
+  );
 
   // Delay function: keys light up by horizontal position.
   const xStagger = (span: number) => (_i: number, target: Element) => {
@@ -44,11 +114,7 @@ export function SvgKeyboardSurface({
       if (reduced()) return;
       const tl = gsap.timeline({ delay: 0.35 });
       tl.from(".kb-chassis", { opacity: 0, y: 60, scale: 0.94, duration: 1.4, ease: "expo.out" })
-        .from(
-          ".kb-key",
-          { opacity: 0, duration: 0.5, ease: "power2.out", stagger: xStagger(0.9) },
-          "-=0.9"
-        )
+        .from(".kb-key, .kb-glow-key", { opacity: 0, duration: 0.5, ease: "power2.out", stagger: xStagger(0.9) }, "-=0.9")
         .from(".kb-legend", { opacity: 0, duration: 0.8 }, "-=0.4");
     },
     { scope: stageRef }
@@ -64,7 +130,7 @@ export function SvgKeyboardSurface({
         { xPercent: -100, opacity: 1 },
         { xPercent: 1000, duration: 0.9, ease: "power2.inOut" }
       ).fromTo(
-        ".kb-key",
+        ".kb-key, .kb-glow-key",
         { opacity: 0.25 },
         { opacity: 1, duration: 0.45, ease: "power2.out", stagger: xStagger(0.75), overwrite: "auto" },
         0
@@ -73,15 +139,9 @@ export function SvgKeyboardSurface({
     { scope: stageRef, dependencies: [pulse] }
   );
 
-  const hoveredColor = hoveredKey
-    ? displayColors[hoveredKey.ui_key.toLowerCase()] || hoveredKey.color
-    : null;
-
   return (
     <div ref={stageRef} className="relative w-full select-none">
-      <div
-        className="relative mx-auto aspect-[1860/820] w-full max-w-[1100px]"
-      >
+      <div className="relative mx-auto aspect-[1860/820] w-full max-w-[1100px]">
         {/* The source art is 3000×2000 with the board in the middle ~62%×41%.
             Crop to the board while leaving overflow visible so glows aren't clipped. */}
         <div
@@ -107,49 +167,25 @@ export function SvgKeyboardSurface({
 
           <svg
             viewBox="0 0 2999.67 2999.67"
-            className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+            className={`kb-svg ${lite ? "kb-svg-lite" : ""} pointer-events-none absolute inset-0 z-10 h-full w-full`}
             xmlns="http://www.w3.org/2000/svg"
           >
-            <defs>
-              <filter id="glow-key" x="-20%" y="-20%" width="140%" height="140%">
-                <feGaussianBlur stdDeviation="10" result="blur" />
-                <feComposite in="SourceGraphic" in2="blur" operator="over" />
-              </filter>
-              <filter id="glow-selected" x="-30%" y="-30%" width="160%" height="160%">
-                <feGaussianBlur stdDeviation="16" result="blur1" />
-                <feGaussianBlur stdDeviation="6" result="blur2" />
-                <feMerge>
-                  <feMergeNode in="blur1" />
-                  <feMergeNode in="blur2" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-            </defs>
-
-            {Object.entries(SWARM75_SVG_PATHS).map(([svgId, pathD]) => {
-              const keyInfo = keyBySvgId.get(svgId);
-              const uiKey = keyInfo?.ui_key?.toLowerCase() || svgId.replace("key_", "").toLowerCase();
-              const isSelected = selectedKeys.has(uiKey);
-              const isHovered = hoveredKey?.svg_id === svgId;
-              const color = displayColors[uiKey] || keyInfo?.color || "#1f1f26";
-
-              return (
-                <path
-                  key={svgId}
-                  id={svgId}
-                  d={pathD}
-                  fill={color}
-                  fillOpacity={isSelected ? 0.9 : isHovered ? 0.78 : 0.55}
-                  stroke={isSelected ? "#FFFFFF" : isHovered ? "var(--accent)" : color}
-                  strokeWidth={isSelected ? 10 : isHovered ? 7 : 2}
-                  filter={isSelected ? "url(#glow-selected)" : "url(#glow-key)"}
-                  className="kb-key pointer-events-auto transition-[fill,fill-opacity,stroke,stroke-width] duration-300"
-                  onClick={(e) => onSelectKey(uiKey, e.shiftKey || e.ctrlKey || e.metaKey)}
-                  onMouseEnter={() => keyInfo && setHoveredKey(keyInfo)}
-                  onMouseLeave={() => setHoveredKey(null)}
-                />
-              );
-            })}
+            {!lite && (
+              <defs>
+                {/* One blur pass for the whole board instead of a filter per key. */}
+                <filter id="kb-glow" x="-5%" y="-5%" width="110%" height="110%">
+                  <feGaussianBlur stdDeviation="14" />
+                </filter>
+              </defs>
+            )}
+            {!lite && (
+              <g filter="url(#kb-glow)" opacity="0.7" aria-hidden>
+                <KeyPaths keyBySvgId={keyBySvgId} colors={displayColors} selectedKeys={selectedKeys} decor />
+              </g>
+            )}
+            <g onClick={onClick} onPointerOver={onOver} onPointerLeave={onLeave}>
+              <KeyPaths keyBySvgId={keyBySvgId} colors={displayColors} selectedKeys={selectedKeys} />
+            </g>
           </svg>
 
           <img
@@ -162,16 +198,16 @@ export function SvgKeyboardSurface({
 
       {/* Hover readout */}
       <div className="pointer-events-none mt-2 flex h-6 items-center justify-center font-mono text-[11px] uppercase tracking-[0.16em] text-ink-400">
-        {hoveredKey ? (
+        {hovered ? (
           <span className="flex items-center gap-3">
             <span
               className="h-2.5 w-2.5 rounded-full"
               style={{ background: hoveredColor!, boxShadow: `0 0 12px ${hoveredColor}` }}
             />
-            <span className="text-bone">{hoveredKey.label}</span>
-            <span>ID {hoveredKey.logical_id}</span>
+            <span className="text-bone" data-hover-label>{hovered.label}</span>
+            <span>ID {hovered.logical_id}</span>
             <span>
-              R{hoveredKey.row}·C{hoveredKey.col}
+              R{hovered.row}·C{hovered.col}
             </span>
             <span className="text-[color:var(--accent)]">{hoveredColor}</span>
           </span>

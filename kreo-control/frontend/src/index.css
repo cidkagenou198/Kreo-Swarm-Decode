@@ -21,14 +21,6 @@ body {
   color: #050507;
 }
 
-/* Custom cursor hides the native one on fine pointers */
-@media (pointer: fine) {
-  .has-custom-cursor,
-  .has-custom-cursor * {
-    cursor: none !important;
-  }
-}
-
 /* Thin scrollbars */
 * {
   scrollbar-width: thin;
@@ -86,4 +78,30 @@ input[type="range"].range-line::-webkit-slider-thumb {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* Keyboard keys: hover is pure CSS so mouse movement never re-renders React. */
+.kb-key {
+  pointer-events: auto;
+  cursor: pointer;
+  fill-opacity: 0.55;
+  stroke-width: 2;
+  transition: fill 0.3s, fill-opacity 0.2s, stroke 0.2s, stroke-width 0.2s;
+}
+.kb-key:hover {
+  fill-opacity: 0.8;
+  stroke: var(--accent);
+  stroke-width: 7;
+}
+.kb-key-selected,
+.kb-key-selected:hover {
+  fill-opacity: 0.9;
+  stroke-width: 10;
+}
+.kb-svg-lite .kb-key {
+  /* Effect preview repaints every frame: skip the colour tween. */
+  transition: stroke 0.2s, stroke-width 0.2s;
+}
+.kb-glow-key {
+  pointer-events: none;
 }

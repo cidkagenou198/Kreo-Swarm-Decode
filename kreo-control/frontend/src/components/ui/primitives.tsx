@@ -9,9 +9,7 @@ import {
   CSSProperties,
   ReactNode,
   forwardRef,
-  useEffect,
   useRef,
-  useState,
 } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -276,73 +274,6 @@ export function SplitReveal({
         </span>
       ))}
     </span>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* BlendCursor — dot + lagging ring, grows over interactive elements   */
-/* ------------------------------------------------------------------ */
-export function BlendCursor() {
-  const dot = useRef<HTMLDivElement>(null);
-  const ring = useRef<HTMLDivElement>(null);
-  const [enabled] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches && !prefersReducedMotion()
-  );
-
-  useEffect(() => {
-    if (!enabled || !dot.current || !ring.current) return;
-    document.documentElement.classList.add("has-custom-cursor");
-    const dx = gsap.quickTo(dot.current, "x", { duration: 0.08, ease: "power3" });
-    const dy = gsap.quickTo(dot.current, "y", { duration: 0.08, ease: "power3" });
-    const rx = gsap.quickTo(ring.current, "x", { duration: 0.45, ease: "power3" });
-    const ry = gsap.quickTo(ring.current, "y", { duration: 0.45, ease: "power3" });
-    let hovering = false;
-    let shown = false;
-
-    const move = (e: MouseEvent) => {
-      if (!shown) {
-        shown = true;
-        gsap.set([dot.current, ring.current], { x: e.clientX, y: e.clientY });
-        gsap.to([dot.current, ring.current], { opacity: 1, duration: 0.3 });
-      }
-      dx(e.clientX);
-      dy(e.clientY);
-      rx(e.clientX);
-      ry(e.clientY);
-      const t = e.target as HTMLElement | null;
-      const interactive = !!t?.closest("button, a, input, label, select, path[id^='key_'], [data-cursor]");
-      if (interactive !== hovering) {
-        hovering = interactive;
-        gsap.to(ring.current, { scale: interactive ? 1.9 : 1, duration: 0.35, ease: "power3.out" });
-        gsap.to(dot.current, { scale: interactive ? 0 : 1, duration: 0.25 });
-      }
-    };
-    const down = () => gsap.to(ring.current, { scale: 0.75, duration: 0.15 });
-    const up = () => gsap.to(ring.current, { scale: hovering ? 1.9 : 1, duration: 0.3 });
-
-    window.addEventListener("mousemove", move);
-    window.addEventListener("mousedown", down);
-    window.addEventListener("mouseup", up);
-    return () => {
-      document.documentElement.classList.remove("has-custom-cursor");
-      window.removeEventListener("mousemove", move);
-      window.removeEventListener("mousedown", down);
-      window.removeEventListener("mouseup", up);
-    };
-  }, [enabled]);
-
-  if (!enabled) return null;
-  return (
-    <>
-      <div
-        ref={ring}
-        className="pointer-events-none fixed left-0 top-0 z-[100] -ml-4 -mt-4 h-8 w-8 rounded-full opacity-0 border border-white mix-blend-difference"
-      />
-      <div
-        ref={dot}
-        className="pointer-events-none fixed left-0 top-0 z-[100] -ml-[3px] -mt-[3px] h-1.5 w-1.5 rounded-full opacity-0 bg-white mix-blend-difference"
-      />
-    </>
   );
 }
 

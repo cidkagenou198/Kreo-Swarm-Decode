@@ -29,7 +29,6 @@ import { ProfileModal } from "./components/ProfileModal";
 import { EffectStudio } from "./components/EffectStudio";
 import {
   Aurora,
-  BlendCursor,
   Grain,
   Magnetic,
   Marquee,
@@ -844,7 +843,6 @@ export default function App() {
       style={{ ["--accent" as any]: accent } as CSSProperties}
     >
       <Grain />
-      <BlendCursor />
 
       {!backendOnline && (
         <div className="z-50 flex items-center justify-between gap-4 border-b border-red-500/30 bg-red-950/60 px-8 py-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-red-200 backdrop-blur">

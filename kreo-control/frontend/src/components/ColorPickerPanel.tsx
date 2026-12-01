@@ -61,7 +61,6 @@ export function ColorPickerPanel({
           <label
             className="group relative block aspect-square w-full overflow-hidden rounded-[18px] border border-white/10"
             style={{ background: safeColor, boxShadow: `0 30px 80px -30px ${safeColor}` }}
-            data-cursor
           >
             <input
               type="color"
