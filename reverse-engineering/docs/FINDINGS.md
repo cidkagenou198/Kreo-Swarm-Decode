@@ -852,3 +852,20 @@ Creates semaphore `DAT_0064a25c` + event; UI posts `DAT_0064a264` (flags) /
 
 All 83 keys as `x1,y1,x2,y2, 0x02,<hid usage>,0x00,<matrix index>` (indices
 0..95, e.g. Esc=0, Tab=2, LShift=4, Mute=90). Usable directly for zone geometry.
+
+## Keymap position == LED index (verified live, 2026-12-02)
+
+`GetMatrix` (`0x41`, wireless) layers 0 and 1 were read from the attached
+`3554:FA09` dongle and checked against `led-map.json`
+(`evidence/device-logs/keymap_verify_2026-12-02.md`, tool
+`tools/hid-probes/verify_keymap.py`):
+
+- The 126-record keymap is indexed by **`ledIndex`**. All 82 mapped keys carry
+  their expected code there (81 HID usages/modifiers, `FN` = vendor `0D`).
+- `protocolPos` is a byte offset, `8 + 4 * ledIndex`, not a record index.
+- Positions 75/76 hold the ISO-only `0x32`/`0x64` (not populated on the ANSI
+  board); position 90 is consumer Mute, i.e. the knob press (no LED).
+- Layer 1 is the factory Fn layer (F1–F12 media/consumer, Fn+Del/PgUp/PgDn/End
+  = Insert/ScrLk/Pause/Home, vendor `07`/`08` codes on 1–4, arrows, `-`/`=`).
+- Still open: confirm the planar custom-light frame uses the same index with a
+  one-key LED walk.
