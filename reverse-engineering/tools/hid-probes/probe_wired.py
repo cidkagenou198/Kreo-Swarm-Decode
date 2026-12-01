@@ -5,12 +5,12 @@ Tries report IDs 0x06 and 0x09. Sends only Get commands.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 import time
 
 import hid
 
-sys.path.insert(0, r"D:\Reverse-Any\kreo-control\backend\src")
-sys.path.insert(0, r"D:\Reverse-Any\re_workdir")
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "kreo-control" / "backend" / "src"))
 from dump_caps_any import get_caps  # noqa: E402
 from kreo_control.device.protocol import (  # noqa: E402
     G5KB_FEATURE_REPORT_SIZE,

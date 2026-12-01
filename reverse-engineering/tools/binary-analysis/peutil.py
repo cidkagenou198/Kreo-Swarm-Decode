@@ -4,8 +4,10 @@ VA -> file offset uses the section table only (image base 0x400000).
 """
 import struct
 import sys
+from pathlib import Path
 
-PATH = r"D:\Reverse-Any\re_workdir\target\OemDrv.exe"
+# Vendor binary is not in git: copy OemDrv.exe into reverse-engineering/target/
+PATH = str(Path(__file__).resolve().parents[2] / "target" / "OemDrv.exe")
 
 
 class PE:

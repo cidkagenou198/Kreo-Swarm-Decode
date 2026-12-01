@@ -5,11 +5,12 @@ Sends only a GetLED (cmd 0x44) query; never a write/set command.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 import time
 
 import hid
 
-sys.path.insert(0, r"D:\Reverse-Any\kreo-control\backend\src")
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "kreo-control" / "backend" / "src"))
 from kreo_control.device.protocol import WIRELESS_REPORT_ID, build_wireless_frame  # noqa: E402
 
 VENDOR, PRODUCT = 0x3554, 0xFA09

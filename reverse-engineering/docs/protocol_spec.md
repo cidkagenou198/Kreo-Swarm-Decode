@@ -319,6 +319,141 @@ Note the asymmetry: on the wireless transport "custom light" uses `0x02`
 high nibble carries the caller's layer/group/page; `protocol.py` now exposes it
 as the `flag` argument of `build_wireless_frame` / `build_wireless_packets`.
 
+## Round-2 Lighting Stack Findings (2026-11-18 static deep-dive)
+
+All evidence from Ghidra decompilation of `OemDrv.exe`. See `out_decomp_apply.txt`,
+`out_decomp_cmds.txt`, `out_decomp_settings.txt`, `out_decomp_ledui.txt`,
+`out_decomp_preview.txt`, `out_decomp_worker.txt`, `out_decomp_applythread.txt`.
+
+### `FUN_0048ec30` — `CDevG5KB::ApplySetting` flag bits
+
+| bit | meaning |
+|---|---|
+| `0x01` | matrix/macro write |
+| `0x02` | profile read-modify-write (read, edit, write back) |
+| `0x10` | per-group per-key planar frames (378 B × groups) |
+| `0x20` | flag |
+| `0x40` | **also send 483-byte RGB table when profile changed** |
+| `0x10000` | `SetEvent` after write |
+| `0x8000` | wait-for-window synchronization |
+
+Observed live flags: `0x02`, `0x04`, `0x08`, `0x10`, `0x12`, `0x42`, `0x52`,
+`0xff`, `0x8000|…`.
+
+### RGB table write (CONFIRMED from `FUN_0048ec30` lines 202–272)
+
+- 483-byte buffer built from per-group 7-colour entries at `settings+0x2f90`
+  (21 bytes/group, group stride 21).
+- Zero-padded to 512 bytes.
+- `5A A5` written at **506/507** (`uStack_390a`/`uStack_3909`).
+- Bytes 508..511 stay `00`.
+- Bytes 483..489 (`Psd` = 6 bytes + 1) are **not written by the app** — the
+  device supplies them on readback.
+
+### Channel permutation (INI → cfg)
+
+| INI key | cfg offsets | meaning |
+|---|---|---|
+| `RGBIndex` | `+0x2ff8` (R), `+0x2ff9` (G), `+0x2ffa` (B) | byte offsets inside a 3-byte pixel for the palette table. Live default `0,1,2` (RGB). Static fallback when absent: `2,1,0` (BGR). |
+| `GameRGBIndex` | `+0x2ffb` (R), `+0x2ffc` (G), `+0x2ffd` (B) | same for the 378-byte planar `SetGame` frame. |
+
+### 378-byte planar frame (`SetGame` / `0x06` wired / `0x02` wireless)
+
+- 3 planes × 126 bytes at offsets 0 / 126 / 252.
+- Colour plane selected by `GameRGBIndex` (`cfg+0x2ffb/c/d`).
+- Sent **per colour group** (frame byte 2 = group index), one frame per group.
+- Per-group source palette: `settings + 0x2448 + group*0x240 + idx*4` (packed
+  `0xBBGGRR` dword).
+- LED target index from cfg LED entry `+0xd`, count `cfg+0x2d28`.
+- Dirty mask `settings+0x2444` (bit per group), cleared after sending.
+
+### Per-group palette overlap (CONFIRMED)
+
+Group structs at `settings+0x2f88 + g*0x24`:
+- `+0` light index
+- `+1` speed index
+- `+2` random flag
+- `+3` speed override
+- `+4` colour dword
+- `+8..+0x23` **7 palette colours** (exactly 7×3 = 21 bytes = one RGB table entry)
+
+This confirms the palette is shared between the RGB table and the planar frame.
+
+### Effect table (from `FUN_00410b90` INI parser)
+
+Located at `cfg+0x3030 + idx*0x28`, 24 slots. Parsed from `LedOpt1..24`:
+
+| offset | field |
+|---|---|
+| `+0` | enabled |
+| `+1` | logical/UI id |
+| `+2` | hardware effect id |
+| `+3` | speed cap |
+| `+4` | light/direct cap |
+| `+5` | direction |
+| `+6` | random cap |
+| `+7` | colour cap |
+
+`GaoshouIndex=18` selects slot 18 (= `LedOpt19=21,0,...`), i.e. custom mode 21
+with hardware effect 0.
+
+### 128-byte profile builder (`FUN_0048e880`)
+
+Only the following bytes are written; the rest are device-owned/preserved:
+
+| offset | content |
+|---|---|
+| `+0x09` | custom/Gaoshou flag = `cfg[0x2f1c]==settings[0x243c]` |
+| `+0x0a` | effect id from effect-table `+2` (hardware id) |
+| `+0x0b` | `cfg[0x2fee]` (StartGp) + `settings[0x2440]` |
+| `+0x12..0x15` / `+0x32..0x35` | side-LED (mode/light/speed/color) |
+| `+0x16` | `settings[0x3338]` |
+| `+0x17` | autodetect (`cfg[0x3342] == 0`) |
+| `+0x18` | sleep index (`cfg[0x2dfc][settings[0x333e]*4]` low byte) |
+| `+0x1a` | wheel mode |
+| `+0x38/0x39` | `FF FF` table marker |
+| `+0x3a..` | group table (2 bytes/group: brightness, then `speed|hi<<4`) |
+
+Bytes `+0x01..0x08` are **device-owned/preserved from readback** (live values:
+`03 03 02 00 00 04 04 07`).
+
+### Compact profile builder (`FUN_00489f80`)
+
+A second builder called only from `FUN_0048a060` (CDev3632/916KB path):
+fields at `+4/+5/+6`, `FF FF` at `+0x14/+0x15`, group table at `+0x16`.
+**Not** the G5KB 128-byte profile.
+
+### Preview dispatcher (`FUN_004305a0`)
+
+Switches on the effect table's `+1` field (logical/UI id) and calls per-effect
+renderers into a `0x90`-entry canvas (`dlg+0x3014`, colour at `+0x88`, stride
+`0x28`). Renderers: `FUN_00478860`, `FUN_00478940`, `FUN_00478a40`,
+`FUN_004790c0`, `FUN_00479140`, `FUN_00479660`, `FUN_00479720`,
+`FUN_00479c90`, `FUN_0047a3c0`, `FUN_0047b740`, `FUN_0047c060`,
+`FUN_0047c800`, etc. — host-side effect algorithm library to lift.
+
+### Apply worker (`FUN_00404f00` + `FUN_00404f90`)
+
+Creates semaphore `DAT_0064a25c` + event; UI posts `DAT_0064a264` (flags) /
+`DAT_0064a26c` (data) then `ReleaseSemaphore`.
+
+### `CLedDlg` handlers (CONFIRMED)
+
+| VA | handler | action |
+|---|---|---|
+| `0x0042f0e0` | effect select | writes `settings[0x243c]` |
+| `0x0042f220` | single-key colour | skips `KeyNotToSetColor` |
+| `0x0042f390` | fill all keys | key list at `dlg+0x17d4` as shorts |
+| `0x0042f890` | capability-driven control show/hide | |
+| `0x004302b0` | group struct write | |
+| `0x0042fd60` | group/zone switch | `settings[0x2440]` |
+| `0x004354b0` | layout + 8 palette slots | `SetScreenParam`-style |
+
+### `KB.ini [KEY]` geometry (CONFIRMED)
+
+All 83 keys as `x1,y1,x2,y2, 0x02,<hid usage>,0x00,<matrix index>` (indices
+0..95, e.g. Esc=0, Tab=2, LShift=4, Mute=90). Usable directly for zone geometry.
+
 ## Open items
 
 Resolved on 2026-11-18 by read-only probing of both attached units
@@ -346,6 +481,14 @@ Still open:
 4. Semantics of the 7th trailer byte (`0x01`) and of `GetPassword`
    `00 10 00 00 00 00`.
 5. Whether byte 14 of the LED profile is a transport flag or a user setting.
+6. **Profile bytes `+0x01..+0x08` semantics** (device-owned, preserved on
+   readback; live values `03 03 02 00 00 04 04 07`) — needs one authorized A/B
+   (set effect → read profile).
+7. **Exact meaning of effect-table `+1` vs `+2`** (logical vs hardware id) for
+   profile byte `0x0a`: preview dispatcher matches hw-id set (incl. 31..36) while
+   `KB.ini` annotates the 2nd column as "hw effect"; live profile byte `0x0a`=11
+   is not a valid hw id from this table. Resolve with one live read after
+   selecting a known effect.
 
 ## DANGEROUS / not documented
 

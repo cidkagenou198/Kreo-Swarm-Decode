@@ -1,4 +1,5 @@
 import struct, sys, bisect
+from pathlib import Path
 from peutil import PE
 
 pe = PE()
@@ -6,7 +7,7 @@ d = pe.data
 
 # load function table: entry, size, name
 funcs = []
-for line in open(r"D:\Reverse-Any\re_workdir\out_functions.txt", encoding="utf-8", errors="replace"):
+for line in open(Path(__file__).resolve().parents[2] / "evidence" / "symbols" / "out_functions.txt", encoding="utf-8", errors="replace"):
     p = line.rstrip("\n").split("\t")
     if len(p) == 3:
         funcs.append((int(p[0], 16), int(p[1]), p[2]))

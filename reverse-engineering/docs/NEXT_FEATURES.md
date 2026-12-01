@@ -7,7 +7,7 @@ needs one authorized capture before it can be called CONFIRMED.
 | # | Feature | Value | Risk | Status |
 |---:|---|---|---|---|
 | 1 | Keymap read + remap (layers 0–3) | Highest: core remapping | Low (read) / Medium (write) | Read DONE and live-validated; write not started |
-| 2 | Light-table truncation fix (480 → 483 + trailer) | High: corrects a live bug | Low (read) / Medium (write) | Read path diagnosed; fix pending |
+| 2 | Light-table truncation fix (480 → 483 + trailer) | High: corrects a live bug | Low (read) / Medium (write) | **DONE** — driver updated, 512-byte read/write with 5A A5 at 506/507 |
 | 3 | Effect profile write parity | High: all lighting modes | Medium | Field map partial |
 | 4 | Macro write | High: headline feature | High | Block known, binding unknown |
 | 5 | Device status / settings surface | Medium | Low (0x82 read) / Unknown (0x0B write) | 0x82 verified read-only |
@@ -37,24 +37,18 @@ FN1 pos 12 = page `0x02` value `0x0194` (identical to `KB.ini`).
 **Mitigation:** read-back and diff after each single-key write; keep a
 pre-write layer dump so the operation is reversible.
 
-## 2. Light-table truncation — real bug in the current driver
+## 2. Light-table truncation — FIXED (2026-11-18 round-2)
 
-Live device returns **483 bytes (23 × 21) + 7-byte `Psd` trailer**, and the
-vendor's own read constant requests 483 (`e3 01`). The driver still uses
-`LIGHT_TABLE_SIZE = 480`, and `probe_driver_paths.py` shows
-`read_light_table_wired()` returning only 480 of the live 512-byte reply.
+**Resolved:** The driver now uses `LIGHT_TABLE_SIZE = 483` (was 480).
+- `read_light_table_wired()` returns the full 512-byte payload (483 table + 7 Psd + padding + 5A A5@506/507)
+- `write_light_table_wired()` builds 512-byte payload with 5A A5 at 506/507 per `FUN_0048ec30`
+- `read_light_table_wireless()` / `write_light_table_wireless()` use 483/490 bytes padded to 512
+- `RGB_TABLE_*` constants moved to `lighting.constants` with correct values
+- Test coverage added in `test_lighting_engine.py`
 
-Planned sequence:
-
-1. Read-side fix only (low risk): return 483 or the full 512-byte buffer and
-   parse with the new `split_rgb_table()`. No write is involved.
-2. Then one authorized table write, captured and read back, to settle:
-   - is the 7-byte trailer required in the write payload?
-   - why does the stored buffer show `5A A5` at 506/507 while the static
-     builder (`FUN_0048ec30`) puts it at `0x1FE/0x1FF` (510/511)?
-   - what are the trailing `00 10 00 00` bytes?
-
-Do not change the write path before those three questions are answered.
+Outstanding (require authorized capture):
+- Confirm the 7-byte Psd trailer is not required in write payload (static analysis shows it's not written by app)
+- Verify `00 10 00 00` trailing bytes semantics
 
 ## 3. Effect profile write parity
 
@@ -98,6 +92,19 @@ Suggested first step: expose a read-only "device info" panel (transport,
 report ID, firmware `nFw`, matrix positions, table size) so users can verify
 which mode the driver picked. This is pure information and carries no write
 risk.
+
+## Round-2 Lighting Engine — DELIVERED (2026-11-18)
+
+New modules added to `kreo_control.lighting`:
+
+- **`zones.py`** — Parses `KB.ini [KEY]` geometry (83 keys, x1,y1,x2,y2, HID usage, matrix_index 0..95). Provides `KeyGeometry`, `ZoneInfo`, `load_swarm75_zones()`.
+- **`effects.py`** — Host-side effect renderers for all 19 logical modes + OFF + Custom. Pure Python implementations based on vendor preview dispatcher (`FUN_004305a0` et al). Generates:
+  - 378-byte planar frames (`build_planar_frame`, `render_effect_planar`)
+  - 483-byte RGB palette tables (`build_rgb_table`, `render_effect_rgb_table`)
+  - Supports channel permutation (`RGBIndex`, `GameRGBIndex`)
+- **`constants.py`** — Updated with `LIGHT_TABLE_SIZE = 483`, `RGB_TABLE_*` constants
+- **`protocol.py`** — Updated read/write functions for correct 512-byte wired layout, group index support for custom light
+- **`tests/test_lighting_engine.py`** — 21 tests covering constants, frame builders, effect params, zone parsing
 
 ## Explicitly out of scope
 

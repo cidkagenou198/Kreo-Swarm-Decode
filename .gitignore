@@ -1,22 +1,37 @@
-# Byte-compiled / optimized / DLL files
+# ---------- Python ----------
 __pycache__/
 *.py[cod]
 *$py.class
-*.pyc
-
-# Caches and virtual environments
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .venv/
 venv/
 ENV/
 
-# Node / Frontend
+# ---------- Node / frontend ----------
 node_modules/
 dist/
-.DS_Store
+.vite/
+*.tsbuildinfo
 
-# Large reverse engineering binary dumps / Ghidra projects
-re_workdir/ghidra_proj/
-re_workdir/target/
+# ---------- Reverse-engineering inputs (vendor binaries, Ghidra DB) ----------
+reverse-engineering/ghidra_proj/
+reverse-engineering/target/
 *.exe
 *.bin
+*.ini
+
+# ---------- Runtime state ----------
+.kreo-kontrol-state
+
+# ---------- Local-only notes / leftovers ----------
+chat_context.txt
+/ref-kreo-macos/
+
+# ---------- OS / editor ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
