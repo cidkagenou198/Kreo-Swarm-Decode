@@ -1089,7 +1089,7 @@ def write_custom_light_wireless(
     wake_first: bool = False,
 ) -> None:
     """
-    Write 378-byte planar custom light frame (padded to 512 bytes) to 2.4 GHz RF dongle.
+    Write the 378-byte planar custom light frame (27 unpadded chunks) to the 2.4 GHz dongle.
     Only sends wakeup read query when wake_first=True to maximize streaming framerate.
     """
     if not 0 <= group <= 0x0F:
@@ -1109,10 +1109,11 @@ def write_custom_light_wireless(
         except Exception:
             pass
 
-    padded = bytes([*planar_frame, *([0] * (WIRELESS_PADDING_SIZE - len(planar_frame)))])
+    # Send the 378 bytes as-is (27 chunks). Verified live 2026-12-02: padding to
+    # 512 B (37 chunks) makes the keyboard silently drop chunks 19 and 24.
     _write_wireless_chunked(
         transport=transport,
         command=WIRELESS_CMD_CUSTOM_LIGHT_WRITE,
-        payload=padded,
+        payload=bytes(planar_frame),
         flag=group,
     )

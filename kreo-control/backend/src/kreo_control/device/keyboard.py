@@ -311,14 +311,16 @@ class KreoKeyboard:
             base_frame = self._cached_custom_frame or self._load_persisted_frame()
             new_frame = build_planar_custom_frame(edits, base_frame)
 
-            # Write to all colour groups (KB.ini GaoshouGroupNum=1, but use 5 as max from cfg default)
-            max_groups = 5  # cfg+0x2fec default
-            for group in range(max_groups):
-                if dev.connection_type == ConnectionType.WIRED:
+            # Wired: write all colour groups (cfg+0x2fec default 5), 100 ms apart
+            # per FUN_0048ec30 (not yet verified on wired hardware).
+            # Wireless: group 0 only. Verified live 2026-12-02: writing groups 1-4
+            # over the dongle blanks the display; group 0 alone shows the frame.
+            if dev.connection_type == ConnectionType.WIRED:
+                for group in range(5):
                     write_custom_light_wired(transport, new_frame, group=group)
-                else:
-                    write_custom_light_wireless(transport, new_frame, group=group)
-                time.sleep(0.1)  # 100ms between groups per FUN_0048ec30
+                    time.sleep(0.1)
+            else:
+                write_custom_light_wireless(transport, new_frame, group=0)
 
             self._cached_custom_frame = new_frame
             self._save_persisted_frame(new_frame)
