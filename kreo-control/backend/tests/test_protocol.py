@@ -440,3 +440,16 @@ def test_write_custom_light_wireless_rejects_bad_frame_size():
 
     with pytest.raises(protocol.KreoProtocolError):
         protocol.write_custom_light_wireless(object(), b"\x00" * 10)
+
+
+def test_custom_mode_profile_uses_flag_and_hardware_effect_zero():
+    """Live-verified: custom flag 1 + effect 0 shows the per-key frame; effect 21 is dark."""
+    from kreo_control.device.protocol import CUSTOM_MODE_ID, build_profile_write, parse_mode_id
+
+    live = bytes.fromhex("0001040200010404070001200100010000000100040200ff0600000001000402") + bytes(24)
+    live = live + b"\xff\xff" + bytes(66) + b"\x5a\xa5"
+    out = build_profile_write(live, mode_id=CUSTOM_MODE_ID, brightness_level=4, speed=0)
+
+    assert out[9] == 1 and out[10] == 0
+    assert out[1] == live[1]  # device-owned, preserved
+    assert parse_mode_id(out) == CUSTOM_MODE_ID

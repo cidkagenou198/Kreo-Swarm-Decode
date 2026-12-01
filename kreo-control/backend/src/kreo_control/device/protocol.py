@@ -183,14 +183,12 @@ def build_profile_write(
     updated = bytearray(profile)
 
     if mode_id in (CUSTOM_MODE_ID, 21):
-        effective_brightness = min(4, max(1, brightness_level))
-        updated[1] = 21
-        updated[2] = effective_brightness & 0xFF
-        updated[3] = 0
-        updated[4] = direction & 0x01
-        updated[5] = 0
+        # Verified live on 3554:FA09 (2026-12-02): per-key frames show only with
+        # custom flag 1 and hardware effect 0 (vendor LedOpt19 "21,0,..."). Writing
+        # effect 21 here leaves every LED dark. Byte 1 is device-owned; keep it.
+        updated[2] = min(4, max(1, brightness_level)) & 0xFF
         updated[9] = 1
-        updated[10] = 21
+        updated[10] = 0
     else:
         hw_effect = LOGICAL_TO_HW_EFFECT.get(mode_id, mode_id)
         updated[1] = hw_effect & 0xFF
