@@ -389,14 +389,13 @@ class KreoKeyboard:
             base_frame = self._cached_custom_frame or self._load_persisted_frame()
             new_frame = build_planar_custom_frame(edits, base_frame)
 
-            # Wired: write all colour groups (cfg+0x2fec default 5), 100 ms apart
-            # per FUN_0048ec30 (not yet verified on wired hardware).
-            # Wireless: group 0 only. Verified live 2026-12-02: writing groups 1-4
-            # over the dongle blanks the display; group 0 alone shows the frame.
+            # One write per link. Verified live 2026-12-03 (wired): the group byte
+            # is ignored, all five "groups" are one buffer (last write wins), and
+            # every SetGame write makes the keyboard blank and reload, so the old
+            # five writes meant five blinks per edit. Wireless: group 0 only
+            # (verified 2026-12-02: writing groups 1-4 over the dongle blanks it).
             if dev.connection_type == ConnectionType.WIRED:
-                for group in range(5):
-                    write_custom_light_wired(transport, new_frame, group=group)
-                    time.sleep(0.1)
+                write_custom_light_wired(transport, new_frame, group=0)
             else:
                 # Read back and repair dropped packets so every key lands exactly.
                 if not write_custom_light_wireless_verified(transport, new_frame, group=0):
