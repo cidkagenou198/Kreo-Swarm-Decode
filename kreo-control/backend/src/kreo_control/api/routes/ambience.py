@@ -32,13 +32,16 @@ def start_ambience(config: AmbienceConfig | None = None) -> AmbienceStatusRespon
 
 @router.post("/stop", response_model=AmbienceStatusResponse)
 def stop_ambience(restore_profile: bool = True) -> AmbienceStatusResponse:
-    """Stop real-time screen ambience streaming and optionally restore the active profile."""
+    """Stop real-time screen ambience streaming and optionally put back the saved design.
+
+    Frames are streamed without being persisted, so the saved per-key design is
+    still in the keyboard cache and ``end_stream`` restores exactly what was on
+    the board before sync started (not whatever the active profile holds).
+    """
     try:
         controller.stop()
         if restore_profile:
-            active = store.get_active()
-            if active is not None:
-                store.activate(active.id, controller.keyboard)
+            controller.keyboard.end_stream()
         return controller.get_status()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Failed to stop ambience sync: {exc}")

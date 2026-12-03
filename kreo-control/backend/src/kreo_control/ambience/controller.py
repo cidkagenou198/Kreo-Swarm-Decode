@@ -115,8 +115,9 @@ class AmbienceController:
                 key_colors = self.sampler.sample_keys(self.config)
                 self._latest_colors = key_colors
 
-                # 2. Push to physical keyboard
-                self.keyboard.set_per_key_lighting(key_colors)
+                # 2. Push to physical keyboard through the streaming path: fast, and it
+                #    leaves the saved per-key design untouched for end_stream().
+                self.keyboard.stream_frame(key_colors)
 
                 # 3. Track FPS
                 frame_count += 1
