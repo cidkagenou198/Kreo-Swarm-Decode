@@ -7,11 +7,25 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from kreo_control.ambience.controller import AmbienceController
 from kreo_control.ambience.models import AmbienceConfig, AmbienceStatusResponse
-from kreo_control.profiles.store import ProfilesStore
+from kreo_control.device.models import ConnectionType
 
 router = APIRouter(prefix="/api/ambience", tags=["Screen Ambience"])
 controller = AmbienceController.get_shared_instance()
-store = ProfilesStore()
+
+WIRED_ONLY_DETAIL = (
+    "Screen sync needs the keyboard in wired mode (USB cable, mode switch on wired). "
+    "The 2.4 GHz receiver is too slow for live sync (~2-3 frames per second)."
+)
+
+
+def _require_wired() -> None:
+    """Screen sync streams continuously, so it is limited to the wired link."""
+    try:
+        link = controller.keyboard.link()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Keyboard not connected: {exc}")
+    if link != ConnectionType.WIRED:
+        raise HTTPException(status_code=409, detail=WIRED_ONLY_DETAIL)
 
 
 @router.get("/status", response_model=AmbienceStatusResponse)
@@ -22,7 +36,8 @@ def get_ambience_status() -> AmbienceStatusResponse:
 
 @router.post("/start", response_model=AmbienceStatusResponse)
 def start_ambience(config: AmbienceConfig | None = None) -> AmbienceStatusResponse:
-    """Start real-time screen ambience streaming to the keyboard."""
+    """Start real-time screen ambience streaming to the keyboard (wired only)."""
+    _require_wired()
     try:
         controller.start(config)
         return controller.get_status()
@@ -69,9 +84,9 @@ class AmbienceStreamFrameRequest(BaseModel):
 
 @router.post("/stream-frame")
 def stream_ambience_frame(request: AmbienceStreamFrameRequest) -> dict[str, Any]:
-    """High-speed streaming endpoint for client-side screen sampler frames."""
+    """High-speed streaming endpoint for client-side screen sampler frames (wired only)."""
+    _require_wired()
     try:
-        controller.keyboard.connect()
         controller.keyboard.stream_frame(request.colors)
         return {"status": "ok", "keys_updated": len(request.colors)}
     except Exception as exc:

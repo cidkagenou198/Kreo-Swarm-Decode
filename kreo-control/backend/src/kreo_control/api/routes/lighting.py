@@ -135,7 +135,11 @@ def stream_frame(request: StreamFrameRequest) -> dict[str, Any]:
         kb = KreoKeyboard.auto_connect()
         start = time.perf_counter()
         kb.stream_frame(request.colors)
-        return {"status": "ok", "write_ms": round((time.perf_counter() - start) * 1000, 1)}
+        return {
+            "status": "ok",
+            "write_ms": round((time.perf_counter() - start) * 1000, 1),
+            "link": kb.link().value,
+        }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid frame: {exc}")
     except Exception as exc:

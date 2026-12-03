@@ -494,3 +494,9 @@ class KreoKeyboard:
             "per_key_active": profile[9] == 1 and profile[10] == 0,
             "colors": colors,
         }
+
+    def link(self) -> ConnectionType:
+        """Connect if needed and report the active link (wired / wireless)."""
+        with self._lock:
+            _, dev = self._ensure_connected()
+            return dev.connection_type
