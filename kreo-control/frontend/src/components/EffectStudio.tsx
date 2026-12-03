@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play, Plus, Radio, Save, Square, Trash2, Copy, Eraser, Paintbrush } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play, Plus, Save, Trash2, Copy, Eraser, Paintbrush, Download } from "lucide-react";
 import { KeyLedInfo } from "../types";
 import { SvgKeyboardSurface } from "./SvgKeyboardSurface";
 import { ShimmerButton, SpotlightCard, cx } from "./ui/primitives";
@@ -72,7 +72,6 @@ const SCALE_LABELS: Partial<Record<EffectKind, string>> = {
   heartbeat: "Spread",
 };
 const PREVIEW_FPS = 30;
-const STREAM_MAX_FPS = 30;
 
 const STARTERS: Partial<CustomEffect>[] = [
   { name: "Aurora drift", kind: "wave", colors: ["#00ffa3", "#00b3ff", "#7a5cff", "#00ffa3"], speed: 0.5, scale: 1.4 },
@@ -166,17 +165,14 @@ export function EffectStudio({
   const [frameColors, setFrameColors] = useState<Record<string, string>>({});
   const [activeFrame, setActiveFrame] = useState(0);
   const [brush, setBrush] = useState("#c8ff3d");
-  const [streaming, setStreaming] = useState(false);
-  const [streamStats, setStreamStats] = useState<{ fps: number; ms: number } | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const t0 = useRef(performance.now());
   const pausedAt = useRef<number | null>(null);
   const fxRef = useRef(fx);
   const baseRef = useRef(baseColors);
-  const streamingRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const visibleRef = useRef(false);
-  const loopRef = useRef<Promise<void> | null>(null);
   fxRef.current = fx;
   baseRef.current = baseColors;
 
@@ -224,72 +220,25 @@ export function EffectStudio({
 
   // While painting frames, freeze on the frame being edited so clicks are visible.
   useEffect(() => {
-    if (!editingFrames || streaming) return;
+    if (!editingFrames) return;
     pausedAt.current = performance.now();
     t0.current = pausedAt.current - activeFrame * fx.frameMs;
     setPlaying(false);
-  }, [editingFrames, activeFrame, fx.frameMs, streaming]);
+  }, [editingFrames, activeFrame, fx.frameMs]);
 
-  // ---- hardware stream loop ---------------------------------------------
-  const stopStream = useCallback(async () => {
-    if (!streamingRef.current) return;
-    streamingRef.current = false;
-    setStreaming(false);
-    setStreamStats(null);
-    // Let the frame in flight land first, or it would overwrite the restore.
-    await loopRef.current?.catch(() => {});
+  // ---- save to keyboard ----------------------------------------------------
+  // The keyboard reloads (goes dark) on every per-key write, so PC-driven
+  // animation is not possible: animated effects preview here, and "save"
+  // writes the frame currently on screen as a static design.
+  const saveFrameToKeyboard = async () => {
+    setSaving(true);
     try {
-      await fetch("/api/lighting/stream/stop", { method: "POST" });
-    } catch {
-      /* backend gone; nothing to restore */
-    }
-  }, []);
-
-  const startStream = async () => {
-    if (streamingRef.current) return;
-    if (pausedAt.current !== null) togglePlay();
-    streamingRef.current = true;
-    setStreaming(true);
-    loopRef.current = runStreamLoop();
-  };
-
-  const runStreamLoop = async () => {
-    let frames = 0;
-    let windowStart = performance.now();
-    while (streamingRef.current) {
-      const started = performance.now();
-      const colors = renderEffect(fxRef.current, keys, now(), baseRef.current);
-      try {
-        const res = await fetch("/api/lighting/stream", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ colors }),
-        });
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.detail || `Stream failed (${res.status})`);
-        }
-        const { write_ms } = await res.json();
-        frames++;
-        const elapsed = performance.now() - windowStart;
-        if (elapsed > 1000) {
-          setStreamStats({ fps: (frames * 1000) / elapsed, ms: write_ms });
-          frames = 0;
-          windowStart = performance.now();
-        }
-      } catch (err: any) {
-        streamingRef.current = false;
-        setStreaming(false);
-        setStreamStats(null);
-        onToast(err.message || "Lost the keyboard while streaming", "error");
-        return;
-      }
-      const wait = 1000 / STREAM_MAX_FPS - (performance.now() - started);
-      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      const colors = renderEffect(fx, keys, now(), baseColors);
+      await onCommitStatic(colors, animated ? `Saved this frame of '${fx.name}' to the keyboard` : `Saved '${fx.name}' to the keyboard`);
+    } finally {
+      setSaving(false);
     }
   };
-
-  useEffect(() => () => void stopStream(), [stopStream]);
 
   // ---- frames editing -----------------------------------------------------
   const frame = fx.frames[Math.min(activeFrame, fx.frames.length - 1)] ?? { colors: {} };
@@ -381,31 +330,18 @@ export function EffectStudio({
         />
 
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/[0.07] pt-4">
-          <button className="btn-ghost" onClick={togglePlay} disabled={streaming}>
+          <button className="btn-ghost" onClick={togglePlay}>
             {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             {playing ? "Pause" : "Play"}
           </button>
 
-          {streaming ? (
-            <ShimmerButton onClick={stopStream}>
-              <Square className="h-3.5 w-3.5" /> Stop on keyboard
-            </ShimmerButton>
-          ) : (
-            <ShimmerButton
-              onClick={animated ? startStream : () => onCommitStatic(renderEffect(fx, keys, 0, baseColors), `Saved '${fx.name}' to the keyboard`)}
-              disabled={!connected}
-              title={connected ? undefined : "Connect the keyboard to run effects on it"}
-            >
-              <Radio className="h-3.5 w-3.5" /> {animated ? "Run on keyboard" : "Save to keyboard"}
-            </ShimmerButton>
-          )}
-
-          {streamStats && (
-            <span className="font-mono text-[11px] text-ink-300">
-              <span className="text-[color:var(--accent)]">● live</span> {streamStats.fps.toFixed(1)} fps ·{" "}
-              {streamStats.ms.toFixed(0)} ms/frame
-            </span>
-          )}
+          <ShimmerButton
+            onClick={saveFrameToKeyboard}
+            disabled={!connected || saving}
+            title={connected ? undefined : "Connect the keyboard to save designs to it"}
+          >
+            <Download className="h-3.5 w-3.5" /> {saving ? "Saving…" : animated ? "Save this frame to keyboard" : "Save to keyboard"}
+          </ShimmerButton>
 
           <div className="ml-auto flex items-center gap-2">
             <button className="btn-ghost" onClick={saveToLibrary}>
@@ -414,10 +350,14 @@ export function EffectStudio({
           </div>
         </div>
 
-        {!connected && (
-          <p className="mt-3 font-mono text-[11px] text-ink-400">
-            Keyboard offline: the preview above is exactly what will stream once it's connected.
+        {animated && (
+          <p className="mt-3 font-mono text-[11px] leading-relaxed text-ink-400">
+            Animations play here only: the keyboard reloads on every colour update, so it can&apos;t play
+            animations sent from the PC. Pause on a frame you like and save it as a static design.
           </p>
+        )}
+        {!connected && (
+          <p className="mt-2 font-mono text-[11px] text-ink-400">Keyboard offline: connect it to save designs.</p>
         )}
 
         {/* Library */}
