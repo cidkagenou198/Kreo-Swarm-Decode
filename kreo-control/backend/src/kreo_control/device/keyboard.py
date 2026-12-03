@@ -444,7 +444,11 @@ class KreoKeyboard:
             base_frame = self._cached_custom_frame or self._load_persisted_frame()
             frame = build_planar_custom_frame(colors, base_frame)
             if dev.connection_type == ConnectionType.WIRED:
+                wait = self.WIRED_STREAM_MIN_GAP_S - (time.monotonic() - self._last_stream_write)
+                if wait > 0:
+                    time.sleep(wait)
                 write_custom_light_wired(transport, frame, group=0)
+                self._last_stream_write = time.monotonic()
             else:
                 write_custom_light_wireless(transport, frame, group=0)
             return frame
