@@ -36,9 +36,41 @@ const DIRECTIONS: { id: EffectDirection; label: string }[] = [
   { id: "in", label: "◉ in" },
 ];
 
-const USES_DIRECTION: EffectKind[] = ["wave", "gradient", "rainbow", "scanner"];
-const USES_BACKGROUND: EffectKind[] = ["breathe", "ripple", "scanner", "twinkle"];
-const USES_STOPS: EffectKind[] = ["wave", "gradient", "breathe", "ripple", "scanner", "twinkle"];
+const ALL_DIRECTIONS = DIRECTIONS.map((d) => d.id);
+/** Directions each effect understands; effects not listed ignore direction. */
+const DIRECTION_OPTIONS: Partial<Record<EffectKind, EffectDirection[]>> = {
+  wave: ALL_DIRECTIONS,
+  gradient: ALL_DIRECTIONS,
+  rainbow: ALL_DIRECTIONS,
+  scanner: ALL_DIRECTIONS,
+  rain: ["down", "up", "right", "left"],
+  vortex: ["right", "left"],
+};
+const DIRECTION_LABELS: Partial<Record<EffectKind, Partial<Record<EffectDirection, string>>>> = {
+  vortex: { right: "↻ clockwise", left: "↺ counter" },
+};
+const USES_BACKGROUND: EffectKind[] = ["breathe", "ripple", "scanner", "twinkle", "fire", "rain", "heartbeat", "storm"];
+const USES_STOPS: EffectKind[] = [
+  "wave",
+  "gradient",
+  "breathe",
+  "ripple",
+  "scanner",
+  "twinkle",
+  "fire",
+  "plasma",
+  "rain",
+  "vortex",
+  "heartbeat",
+  "storm",
+];
+const SCALE_LABELS: Partial<Record<EffectKind, string>> = {
+  twinkle: "Density",
+  rain: "Density",
+  fire: "Flame height",
+  storm: "Strike rate",
+  heartbeat: "Spread",
+};
 const PREVIEW_FPS = 30;
 const STREAM_MAX_FPS = 30;
 
@@ -47,6 +79,12 @@ const STARTERS: Partial<CustomEffect>[] = [
   { name: "Ember pulse", kind: "breathe", colors: ["#ff4d00", "#ff0040"], background: "#0a0200", speed: 0.8 },
   { name: "Sonar", kind: "ripple", colors: ["#00e5ff", "#c8ff3d"], background: "#020812", speed: 0.9 },
   { name: "Night sky", kind: "twinkle", colors: ["#ffffff", "#9ad8ff", "#ffd27a"], background: "#02030a", speed: 0.7 },
+  { name: "Inferno", kind: "fire", colors: ["#a00000", "#ff3c00", "#ff9a00", "#ffe680"], background: "#000000", speed: 0.6 },
+  { name: "Lava lamp", kind: "plasma", colors: ["#ff0055", "#7a00ff", "#00c8ff", "#ff8a00"], speed: 0.25, scale: 1.3 },
+  { name: "Digital rain", kind: "rain", colors: ["#d8ffd8", "#00ff41", "#004d14"], background: "#000400", speed: 0.6, direction: "down" },
+  { name: "Hypnotic", kind: "vortex", colors: ["#00e5ff", "#7a5cff", "#ff2bd6"], speed: 0.35, direction: "right" },
+  { name: "Heartbeat", kind: "heartbeat", colors: ["#ff0030"], background: "#0a0002", speed: 0.3 },
+  { name: "Thunderstorm", kind: "storm", colors: ["#ffffff", "#a8c8ff", "#c79bff"], background: "#01030c", speed: 0.5 },
 ];
 
 function Slider({
@@ -418,7 +456,10 @@ export function EffectStudio({
             {EFFECT_KINDS.map((k) => (
               <button
                 key={k.kind}
-                onClick={() => update({ kind: k.kind })}
+                onClick={() => {
+                  const dirs = DIRECTION_OPTIONS[k.kind];
+                  update(dirs && !dirs.includes(fx.direction) ? { kind: k.kind, direction: dirs[0] } : { kind: k.kind });
+                }}
                 className={cx(
                   "rounded-xl border px-3 py-2.5 text-left transition-colors",
                   fx.kind === k.kind
@@ -464,17 +505,17 @@ export function EffectStudio({
           </div>
         )}
 
-        {USES_DIRECTION.includes(fx.kind) && (
+        {DIRECTION_OPTIONS[fx.kind] && (
           <div>
             <div className="eyebrow mb-3">Direction</div>
             <div className="flex flex-wrap gap-1.5">
-              {DIRECTIONS.map((d) => (
+              {DIRECTIONS.filter((d) => DIRECTION_OPTIONS[fx.kind]!.includes(d.id)).map((d) => (
                 <button
                   key={d.id}
                   className={cx("chip", fx.direction === d.id && "chip-active")}
                   onClick={() => update({ direction: d.id })}
                 >
-                  {d.label}
+                  {DIRECTION_LABELS[fx.kind]?.[d.id] ?? d.label}
                 </button>
               ))}
             </div>
@@ -569,7 +610,7 @@ export function EffectStudio({
             )}
             {fx.kind !== "breathe" && (
               <Slider
-                label={fx.kind === "twinkle" ? "Density" : "Size"}
+                label={SCALE_LABELS[fx.kind] ?? "Size"}
                 value={fx.scale}
                 min={0.25}
                 max={3}

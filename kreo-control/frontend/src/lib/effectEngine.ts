@@ -16,6 +16,12 @@ export type EffectKind =
   | "ripple"
   | "scanner"
   | "twinkle"
+  | "fire"
+  | "plasma"
+  | "rain"
+  | "vortex"
+  | "heartbeat"
+  | "storm"
   | "frames";
 
 export type EffectDirection = "right" | "left" | "down" | "up" | "out" | "in";
@@ -56,6 +62,12 @@ export const EFFECT_KINDS: { kind: EffectKind; name: string; blurb: string }[] =
   { kind: "ripple", name: "Ripple", blurb: "Rings expanding from the centre" },
   { kind: "scanner", name: "Scanner", blurb: "A bar sweeping back and forth" },
   { kind: "twinkle", name: "Twinkle", blurb: "Random keys sparkle and fade" },
+  { kind: "fire", name: "Fire", blurb: "Flames licking up from the spacebar" },
+  { kind: "plasma", name: "Plasma", blurb: "Liquid colour fields drifting into each other" },
+  { kind: "rain", name: "Rain", blurb: "Drops streaking down with glowing trails" },
+  { kind: "vortex", name: "Vortex", blurb: "Spiral arms spinning around the centre" },
+  { kind: "heartbeat", name: "Heartbeat", blurb: "A lub-dub pulse radiating outward" },
+  { kind: "storm", name: "Storm", blurb: "Lightning strikes with a lingering afterglow" },
   { kind: "frames", name: "Frames", blurb: "Paint your own per-key animation" },
 ];
 
@@ -212,6 +224,30 @@ function hash(key: string, n: number): number {
   return (h >>> 0) / 4294967295;
 }
 
+/** Deterministic 0..1 hash for an integer lattice point. */
+function hash2(ix: number, iy: number, seed: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263) ^ Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967295;
+}
+
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** Smooth 2-D value noise, 0..1. */
+function noise2(x: number, y: number, seed = 0): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = smooth(x - ix);
+  const fy = smooth(y - iy);
+  const top = lerp(hash2(ix, iy, seed), hash2(ix + 1, iy, seed), fx);
+  const bot = lerp(hash2(ix, iy + 1, seed), hash2(ix + 1, iy + 1, seed), fx);
+  return lerp(top, bot, fy);
+}
+
+/** Board aspect (~2.6:1): multiply x by this to get square-ish units. */
+const ASPECT = 2.6;
+
 // --------------------------------------------------------------------------
 // Renderer
 // --------------------------------------------------------------------------
@@ -280,6 +316,98 @@ function renderKey(fx: CustomEffect, uiKey: string, pt: KeyPoint, tMs: number, s
       const life = frac(slot);
       const level = life < 0.15 ? life / 0.15 : (1 - (life - 0.15) / 0.85) ** 2;
       return mix(bg, stops[Math.floor(hash(uiKey, n + 99) * stops.length)] ?? bg, level);
+    }
+
+    case "fire": {
+      // Heat rises from the bottom row; scrolling noise makes the flame tips flicker.
+      // Stops run from the flame's cool edge to its white-hot core.
+      const rise = cycles * 2.5;
+      const n = noise2(pt.x * ASPECT * 2.2, pt.y * 2.5 + rise, 1) * 0.65 + noise2(pt.x * ASPECT * 5, pt.y * 5 + rise * 1.8, 2) * 0.35;
+      const heat = clamp01(pt.y * 1.15 * scale - 0.35 + (n - 0.5) * 1.1);
+      return mix(bg, sampleStops(stops, heat, false), clamp01(heat * 2.2));
+    }
+
+    case "plasma": {
+      // Classic demoscene plasma: overlapping sine fields, read through the stops.
+      const X = (pt.x * ASPECT * 3) / scale;
+      const Y = (pt.y * 3) / scale;
+      const t = cycles * Math.PI * 2;
+      const v =
+        Math.sin(X + t) +
+        Math.sin(Y * 1.3 - t * 0.8) +
+        Math.sin((X + Y) * 0.7 + t * 0.6) +
+        Math.sin(Math.hypot(X - 3.9, Y - 1.5) * 1.4 - t * 1.1);
+      return sampleStops(stops, v / 8 + 0.5 + cycles * 0.15, true);
+    }
+
+    case "rain": {
+      // Lanes perpendicular to the fall direction; each lane drops at its own pace.
+      // First stop colours the drop head, later stops the fading trail.
+      const dir: EffectDirection = fx.direction === "out" || fx.direction === "in" ? "down" : fx.direction;
+      const vertical = dir === "down" || dir === "up";
+      const a = axis(pt, dir);
+      const lane = Math.round((vertical ? pt.x : pt.y) * (vertical ? 15 : 5));
+      const trail = 0.7;
+      let level = 0;
+      let tint = stops[0] ?? bg;
+      for (let drop = 0; drop < 2; drop++) {
+        if (drop === 1 && hash2(lane, 7, 3) > 0.5 * scale) continue;
+        const pace = 0.7 + hash2(lane, drop, 4) * 0.8;
+        const head = frac(cycles * pace + hash2(lane, drop, 5)) * (1 + trail + 0.2) - 0.1;
+        const d = head - a; // distance behind the head
+        if (d < -0.08 || d > trail) continue;
+        const l = d < 0 ? 1 + d / 0.08 : (1 - d / trail) ** 1.6;
+        if (l > level) {
+          level = l;
+          tint = sampleStops(stops, clamp01(d / trail), false);
+        }
+      }
+      return mix(bg, tint, level);
+    }
+
+    case "vortex": {
+      // Spiral arms: angle around the centre plus a radial twist, spinning over time.
+      const dx = (pt.x - 0.5) * ASPECT;
+      const dy = pt.y - 0.5;
+      const spin = fx.direction === "left" ? -1 : 1;
+      const angle = Math.atan2(dy, dx) / (Math.PI * 2);
+      const r = Math.hypot(dx, dy);
+      return sampleStops(stops, angle * spin + r / (1.8 * scale) - cycles * spin, true);
+    }
+
+    case "heartbeat": {
+      // Two beats per cycle (lub-dub), each a ring that fades as it travels out.
+      const r = axis(pt, "out");
+      const delay = r * 0.35 * scale;
+      const phase = cycles - delay;
+      const beat = Math.floor(phase);
+      const p = phase - beat;
+      const pulse = (c: number, w: number) => Math.exp(-(((p - c) / w) ** 2));
+      const level = Math.max(pulse(0.05, 0.05), 0.65 * pulse(0.24, 0.05)) * (1 - r * 0.55);
+      const color = stops[((beat % stops.length) + stops.length) % stops.length] ?? bg;
+      return mix(bg, color, clamp01(level));
+    }
+
+    case "storm": {
+      // Each slot may hold one strike at a random column: a bright double flash
+      // that decays, plus a faint sheet glow across the whole board.
+      let level = 0;
+      let color = stops[0] ?? bg;
+      const slots = cycles * 1.6;
+      for (let k = 0; k < 2; k++) {
+        const n = Math.floor(slots) - k;
+        if (hash2(n, 0, 6) > 0.55 * scale + 0.15) continue;
+        const life = slots - n; // 0..2: lets a strike's glow carry into the next slot
+        const flash = life < 0.04 ? 1 : life < 0.09 ? 0.25 : life < 0.14 ? 0.85 : Math.exp(-(life - 0.14) * 4);
+        const cx = 0.1 + hash2(n, 1, 6) * 0.8;
+        const bolt = Math.exp(-((((pt.x - cx) * ASPECT) / 0.45) ** 2)) * (0.75 + 0.25 * noise2(pt.y * 6, n, 7));
+        const l = flash * Math.max(bolt, 0.18);
+        if (l > level) {
+          level = l;
+          color = sampleStops(stops, hash2(n, 2, 6), false);
+        }
+      }
+      return mix(bg, color, clamp01(level));
     }
 
     case "frames": {
