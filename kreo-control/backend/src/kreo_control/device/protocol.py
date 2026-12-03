@@ -186,7 +186,8 @@ def build_profile_write(
         # Verified live on 3554:FA09 (2026-12-02): per-key frames show only with
         # custom flag 1 and hardware effect 0 (vendor LedOpt19 "21,0,..."). Writing
         # effect 21 here leaves every LED dark. Byte 1 is device-owned; keep it.
-        updated[2] = min(4, max(1, brightness_level)) & 0xFF
+        # Brightness lives in byte 6 in this mode (see CUSTOM_BRIGHTNESS_OFFSET).
+        updated[CUSTOM_BRIGHTNESS_OFFSET] = min(4, max(0, brightness_level)) & 0xFF
         updated[9] = 1
         updated[10] = 0
     else:
@@ -235,6 +236,11 @@ def update_light_table_color(
     return bytes(updated)
 
 
+# Per-key (custom) mode brightness, 0-4. Verified live 2026-12-03: the keyboard's
+# own Fn+Down changed only this byte (4 -> 3); byte 2 has no effect in this mode.
+CUSTOM_BRIGHTNESS_OFFSET = 6
+
+
 def parse_profile_to_state(
     profile: bytes,
     light_table: bytes | None = None,
@@ -244,7 +250,7 @@ def parse_profile_to_state(
     is_custom = mode_id == CUSTOM_MODE_ID
 
     if is_custom:
-        brightness = min(4, max(1, profile[2])) if len(profile) > 2 and profile[2] != 0 else 4
+        brightness = min(4, max(0, profile[CUSTOM_BRIGHTNESS_OFFSET])) if len(profile) > 6 else 4
         speed = 0
     else:
         try:
@@ -258,8 +264,6 @@ def parse_profile_to_state(
     if light_table and len(light_table) >= 480:
         offset = STATIC_MODE_ID * 21
         hex_color = rgb_to_hex(light_table[offset], light_table[offset + 1], light_table[offset + 2])
-    elif len(profile) >= 9:
-        hex_color = rgb_to_hex(profile[6], profile[7], profile[8])
 
     mode_name = "Custom (Per-Key)" if is_custom else LIGHTING_MODES.get(mode_id, f"Mode {mode_id}")
 

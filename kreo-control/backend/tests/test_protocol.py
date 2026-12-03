@@ -49,9 +49,11 @@ def test_parse_profile():
     raw[3] = 0x02  # Speed 2
     raw[4] = 0x00  # Dir 0
     raw[5] = 0x00  # Custom RGB flag
-    raw[6] = 255   # R
-    raw[7] = 128   # G
-    raw[8] = 0     # B
+    # Bytes 6..8 are NOT a colour: live 2026-12-03, byte 6 is per-key brightness
+    # (Fn+Down changed only it) and the keyboard reports 04 04 07 there.
+    raw[6] = 4
+    raw[7] = 4
+    raw[8] = 7
 
     state = parse_profile(bytes(raw))
     assert state.mode_id == 3
@@ -59,7 +61,7 @@ def test_parse_profile():
     assert state.brightness == 3
     assert state.speed == 2
     assert state.direction == 0
-    assert state.color.upper() == "#FF8000"
+    assert state.color.upper() != "#040407"  # colour comes from the RGB table, not bytes 6..8
 
 
 def test_build_profile_write_and_indices():
@@ -582,3 +584,19 @@ def test_write_without_echo_falls_back_to_timed_pacing():
     protocol._write_wireless_chunked(t, 0x04, bytes(128), chunk_delay=0)
     # first chunk retried, then the rest sent once each
     assert len(t.written) == protocol.WIRELESS_ACK_RETRIES + 1 + 9
+
+
+def test_custom_mode_brightness_is_byte_6_and_allows_off():
+    from kreo_control.device.protocol import (
+        CUSTOM_BRIGHTNESS_OFFSET,
+        CUSTOM_MODE_ID,
+        build_profile_write,
+        parse_profile_to_state,
+    )
+
+    live = bytes.fromhex("00020402000104040701002001000100") + bytes(40) + b"\xff\xff" + bytes(68) + b"\x5a\xa5"
+    for level in (0, 2, 4):
+        out = build_profile_write(live, mode_id=CUSTOM_MODE_ID, brightness_level=level, speed=0)
+        assert out[CUSTOM_BRIGHTNESS_OFFSET] == level
+        assert out[2] == live[2]  # byte 2 does nothing in per-key mode; leave it
+        assert parse_profile_to_state(out).brightness == level

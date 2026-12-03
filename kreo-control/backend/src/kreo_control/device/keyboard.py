@@ -9,6 +9,7 @@ from typing import Any
 from kreo_control.device.discovery import get_active_device
 from kreo_control.device.models import ConnectionType, DeviceDescriptor
 from kreo_control.device.protocol import (
+    CUSTOM_BRIGHTNESS_OFFSET,
     CUSTOM_MODE_ID,
     STATIC_MODE_ID,
     build_profile_write,
@@ -360,20 +361,13 @@ class KreoKeyboard:
             self._cached_profile = self._read_profile(transport, dev)
 
         current_mode = parse_mode_id(self._cached_profile) if self._cached_profile else None
-        current_brightness = (
-            self._cached_profile[2]
-            if self._cached_profile and len(self._cached_profile) > 2
-            else 0
-        )
-        if (
-            current_mode != CUSTOM_MODE_ID
-            or self._current_mode_id != CUSTOM_MODE_ID
-            or current_brightness < 1
-        ):
+        if current_mode != CUSTOM_MODE_ID or self._current_mode_id != CUSTOM_MODE_ID:
+            # Keep the user's per-key brightness (byte 6); only an unset 0 becomes full.
+            keep = self._cached_profile[CUSTOM_BRIGHTNESS_OFFSET] or 4
             updated_profile = build_profile_write(
                 self._cached_profile,
                 mode_id=CUSTOM_MODE_ID,
-                brightness_level=4,
+                brightness_level=keep,
                 speed=0,
                 effect_type=1,
             )
@@ -504,7 +498,7 @@ class KreoKeyboard:
             "mode_id": parse_mode_id(profile),
             "custom_flag": profile[9],
             "hardware_effect": profile[10],
-            "brightness": profile[2],
+            "brightness": profile[CUSTOM_BRIGHTNESS_OFFSET] if profile[9] == 1 else profile[2],
             "per_key_active": profile[9] == 1 and profile[10] == 0,
             "colors": colors,
         }
