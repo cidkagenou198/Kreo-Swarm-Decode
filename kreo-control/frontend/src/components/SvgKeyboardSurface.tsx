@@ -145,7 +145,7 @@ export function SvgKeyboardSurface({
         {/* The source art is 3000×2000 with the board in the middle ~62%×41%.
             Crop to the board while leaving overflow visible so glows aren't clipped. */}
         <div
-          className="kb-chassis absolute"
+          className="kb-chassis pointer-events-none absolute"
           style={{ left: "-30.645%", width: "161.29%", top: "-73.17%", height: "243.9%" }}
         >
           {/* Light sweep bar */}
