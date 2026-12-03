@@ -64,6 +64,8 @@ class KreoKeyboard:
         self._cached_custom_frame: bytes | None = self._load_persisted_frame()
         self._current_mode_id: int | None = None
         self._frame_synced = False
+        self._last_device_check = 0.0
+        self._last_stream_write = 0.0
 
     @staticmethod
     def _load_persisted_frame() -> bytes:
@@ -104,13 +106,50 @@ class KreoKeyboard:
         inst.connect()
         return inst
 
+    # How often connect() re-enumerates to notice a better link (e.g. the cable
+    # switched to wired while the 2.4G dongle is still plugged in).
+    DEVICE_RECHECK_S = 1.5
+    # Minimum time between streamed frames on the wired link. Back-to-back
+    # wired frames are unproven on hardware; a short gap keeps the firmware's
+    # frame handling from being flooded (a wired frame write takes ~13 ms).
+    WIRED_STREAM_MIN_GAP_S = 0.04
+
     def connect(self) -> None:
-        """Open HID transport."""
+        """Open the HID transport to the preferred device (wired over 2.4G).
+
+        The dongle stays enumerated when the keyboard is switched to wired, so an
+        already-open dongle handle is not proof it is still the right device:
+        re-check periodically and move to the wired interface when it appears.
+        """
         with self._lock:
-            if self.descriptor is None or (self._transport and not self._transport.is_open):
-                self.descriptor = get_active_device()
-                if self.descriptor is None:
-                    raise KreoDeviceNotFoundError("No supported Kreo Swarm 75 device found.")
+            now = time.monotonic()
+            is_open = self._transport is not None and self._transport.is_open
+            if is_open and self.descriptor is not None and now - self._last_device_check < self.DEVICE_RECHECK_S:
+                return
+            self._last_device_check = now
+
+            best = get_active_device()
+            if best is None:
+                if is_open:
+                    return  # enumeration can blip; let the next I/O decide
+                raise KreoDeviceNotFoundError("No supported Kreo Swarm 75 device found.")
+
+            if self.descriptor is None or best.path != self.descriptor.path:
+                if self.descriptor is not None:
+                    logger.info(
+                        "Switching keyboard link: %s -> %s",
+                        self.descriptor.connection_type.value,
+                        best.connection_type.value,
+                    )
+                if self._transport is not None:
+                    self._transport.close()
+                    self._transport = None
+                self.descriptor = best
+                # Per-link state must be re-read over the new transport.
+                self._cached_profile = None
+                self._cached_table = None
+                self._current_mode_id = None
+                self._frame_synced = False
 
             if self._transport is None or not self._transport.is_open:
                 self._transport = HidTransport(self.descriptor.path)
