@@ -47,6 +47,9 @@ from kreo_control.lighting.models import KeyLedInfo, LightingState
 
 logger = logging.getLogger(__name__)
 
+MARKER_FF = bytes([0xFF, 0xFF])  # profile table marker at 0x38
+MARKER_TAIL = bytes([0x5A, 0xA5])  # profile tail at 126
+
 FRAME_CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / "custom_frame.bin"
 
 
@@ -233,15 +236,9 @@ class KreoKeyboard:
         with self._lock:
             transport, dev = self._ensure_connected()
 
-            # Read current profile if not cached
+            # Read current profile if not cached (never invent one: see _read_profile)
             if self._cached_profile is None:
-                try:
-                    if dev.connection_type == ConnectionType.WIRED:
-                        self._cached_profile = read_profile_wired(transport)
-                    else:
-                        self._cached_profile = read_profile_wireless(transport)
-                except Exception:
-                    self._cached_profile = bytes([0x00] * 128)
+                self._cached_profile = self._read_profile(transport, dev)
 
             current_profile = self._cached_profile
 
@@ -337,16 +334,30 @@ class KreoKeyboard:
             self._save_persisted_frame(frame)
             self._frame_synced = True
 
+    @staticmethod
+    def _read_profile(transport: HidTransport, dev: DeviceDescriptor) -> bytes:
+        """Read the 128-byte settings block and refuse anything that is not one.
+
+        Every profile write is a read-modify-write of this block. The old code fell
+        back to 128 zero bytes when a read failed (e.g. while the keyboard switches
+        between cable and dongle) and then WROTE that back, wiping the per-effect
+        brightness/speed table on the keyboard (seen live 2026-12-03). Raising here
+        means a failed read can never be written to the device.
+        """
+        if dev.connection_type == ConnectionType.WIRED:
+            profile = read_profile_wired(transport)
+        else:
+            profile = read_profile_wireless(transport)
+        if len(profile) < 128 or profile[0x38:0x3A] != MARKER_FF or profile[126:128] != MARKER_TAIL:
+            raise KreoProtocolError(
+                f"Settings block read back invalid ({len(profile)} bytes); refusing to write it"
+            )
+        return bytes(profile)
+
     def _ensure_custom_mode(self, transport: HidTransport, dev: DeviceDescriptor) -> None:
         """Switch the keyboard to Custom Per-Key mode (277) unless it is already active."""
         if self._cached_profile is None:
-            try:
-                if dev.connection_type == ConnectionType.WIRED:
-                    self._cached_profile = read_profile_wired(transport)
-                else:
-                    self._cached_profile = read_profile_wireless(transport)
-            except Exception:
-                self._cached_profile = bytes([0x00] * 128)
+            self._cached_profile = self._read_profile(transport, dev)
 
         current_mode = parse_mode_id(self._cached_profile) if self._cached_profile else None
         current_brightness = (
@@ -360,7 +371,7 @@ class KreoKeyboard:
             or current_brightness < 1
         ):
             updated_profile = build_profile_write(
-                self._cached_profile or bytes([0x00] * 128),
+                self._cached_profile,
                 mode_id=CUSTOM_MODE_ID,
                 brightness_level=4,
                 speed=0,
