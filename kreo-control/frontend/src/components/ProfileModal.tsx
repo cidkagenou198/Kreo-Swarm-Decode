@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { X, Plus, Copy, Trash2, Download, Upload, Edit2, ArrowUpRight } from "lucide-react";
@@ -7,6 +7,8 @@ import { ShimmerButton, cx } from "./ui/primitives";
 
 interface ProfileModalProps {
   isOpen: boolean;
+  /** Open straight into the "new profile" form (from "Save as profile"). */
+  startCreating?: boolean;
   onClose: () => void;
   profiles: KeyboardProfile[];
   activeProfileId: string | null;
@@ -32,6 +34,7 @@ function profileSwatch(p: KeyboardProfile): string[] {
 
 export function ProfileModal({
   isOpen,
+  startCreating = false,
   onClose,
   profiles,
   activeProfileId,
@@ -53,6 +56,10 @@ export function ProfileModal({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isOpen) setIsCreating(startCreating);
+  }, [isOpen, startCreating]);
 
   useGSAP(
     () => {

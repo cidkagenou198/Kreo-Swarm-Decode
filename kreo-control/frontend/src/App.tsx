@@ -115,6 +115,7 @@ export default function App() {
   const [profiles, setProfiles] = useState<KeyboardProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState<boolean>(false);
+  const [profileModalCreate, setProfileModalCreate] = useState<boolean>(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState<boolean>(false);
   const [isDiagOpen, setIsDiagOpen] = useState<boolean>(false);
   const [diagnostics, setDiagnostics] = useState<DeviceDiagnostics | null>(null);
@@ -943,6 +944,7 @@ export default function App() {
                     <button
                       onClick={() => {
                         setIsProfileDropdownOpen(false);
+                        setProfileModalCreate(false);
                         setIsProfileModalOpen(true);
                       }}
                       className="flex w-full items-center justify-between border-t border-white/[0.06] px-4 py-3 font-mono text-[10.5px] uppercase tracking-[0.16em] text-ink-300 hover:text-bone"
@@ -1162,7 +1164,10 @@ export default function App() {
                 <div className="mt-auto space-y-3 border-t border-white/[0.07] pt-6">
                   <Magnetic strength={0.15}>
                     <button
-                      onClick={() => setIsProfileModalOpen(true)}
+                      onClick={() => {
+                        setProfileModalCreate(true);
+                        setIsProfileModalOpen(true);
+                      }}
                       className="group flex w-full items-center justify-between rounded-2xl border border-white/10 px-5 py-4 text-left transition-colors hover:border-[color:var(--accent)]"
                     >
                       <span>
@@ -1222,6 +1227,7 @@ export default function App() {
 
       <ProfileModal
         isOpen={isProfileModalOpen}
+        startCreating={profileModalCreate}
         onClose={() => setIsProfileModalOpen(false)}
         profiles={profiles}
         activeProfileId={activeProfileId}
