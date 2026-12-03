@@ -119,5 +119,12 @@ class HidTransport:
         """Read an input report / packet (Wireless dongle transport)."""
         if self._device is None:
             raise KreoConnectionError("Device is not open")
-        raw = self._device.read(length, timeout_ms)
+        try:
+            raw = self._device.read(length, timeout_ms)
+        except OSError:
+            # hidapi on Windows leaves a timed-out overlapped read pending. When the
+            # thread that issued it exits (ambience worker, idle uvicorn pool thread),
+            # Windows aborts it and the next read from any thread fails once with
+            # "read error". Reproduced live 2026-12-03; the retry issues a fresh read.
+            raw = self._device.read(length, timeout_ms)
         return bytes(raw)
