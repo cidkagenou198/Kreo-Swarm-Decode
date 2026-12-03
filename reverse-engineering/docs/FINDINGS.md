@@ -931,3 +931,42 @@ End-to-end check (`/api/lighting/readback` vs UI, all 82 keys, real keyboard):
 7 presets, brightness 2/4, profile activate, 7 streamed effects + restore,
 static gradient save: 37/38 pass; the one miss was 3 dark keys a few shades
 off for a single streamed frame (an unechoed chunk, overwritten next frame).
+
+## Per-key writes reload the board; brightness is byte 6 (verified live, 2026-12-03)
+
+**Every `SetGame` write makes the keyboard go dark, then show the new frame**
+(watched live over the cable with a single solid-cyan write). It behaves like
+"load a design", not a live LED update:
+
+| frames sent (wired) | what the user saw |
+|---|---|
+| one write | dark flash, then the new colours |
+| ~2 per second | constant flicker, no visible animation |
+| ~15–17 per second | keyboard dark **and keys stop typing** until streaming stops |
+
+Pacing (40 ms gaps) and the vendor's wired handshake (`Sleep 20` → SetFeature →
+`Sleep 20` → GetFeature; replies `06 06 00 00 01 00 00 02`) did not change this.
+So PC-driven per-key animation is not possible with `SetGame`; the keyboard's
+own animations (built-in modes) do run smoothly. The only other live-looking
+command, `SetScreenParam` (`0x0B`), carries 20 B wired / 15 B wireless
+(`FUN_0048c600(..., 0xb, 0, buf, 0x14)`, `FUN_00487260(0xb, 0, buf, len, 1, 0xf)`),
+far too small for 82 keys; its payload is not decoded yet.
+
+**Wired colour groups are one buffer.** Writing a different colour to groups
+0–4 read back the last colour in all five, and the board showed it; the group
+byte is ignored over the cable. One write per edit is enough (five meant five
+blinks).
+
+**Per-key brightness = profile byte `0x06` (0–4, 0 = LEDs off, typing still
+works).** Found by diffing the profile before/after the keyboard's own Fn+Down
+(only byte 6 changed, 4 → 3). Byte 2, which earlier code wrote, has no visible
+effect in per-key mode. Bytes 6–8 (`04 04 07` live) are therefore not an RGB
+colour.
+
+**Profile corruption seen and repaired.** The live profile had the per-effect
+table (`0x3A..0x7D`) and bytes `0x1C..0x1F` zeroed. Cause: on a failed profile
+read (e.g. while switching cable ↔ dongle) the backend fell back to 128 zero
+bytes and then wrote that back. With the table zeroed, Fn+Down did nothing and
+built-in modes misbehaved. Restoring those ranges from the 2026-12-02 read-back
+fixed Fn dimming. The backend now refuses to write a profile that was not read
+successfully (must carry `FF FF` at `0x38` and `5A A5` at the end).
